@@ -1,0 +1,35 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.vllm.serviceName }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+spec:
+  type: ClusterIP
+  selector:
+    app: vllm
+  ports:
+    - name: http
+      port: {{ .Values.vllm.service.port }}
+      targetPort: http
+---
+# Headless service for L7 KV/session-aware routers (Envoy / llm-d) to discover every vLLM pod IP directly.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.vllm.serviceName }}-headless
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app: vllm
+  ports:
+    - name: http
+      port: {{ .Values.vllm.service.port }}
+      targetPort: http

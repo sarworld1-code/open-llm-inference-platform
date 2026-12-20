@@ -1,0 +1,12 @@
+# Overlay for values-eks-g4dn.yaml: enables the L7 KV-Prefix + Queue-Aware Router
+# (llm-d EPP pattern) on 2x g4dn.xlarge T4s without needing H100s.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-t4-kv-router.yaml
+router:
+  enabled: true
+  mode: kv-aware
+  replicas: 2
+
+keda:
+  enabled: true
+  minReplicaCount: 2
+  maxReplicaCount: 2

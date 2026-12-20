@@ -1,0 +1,7 @@
+# Overlay for values-eks-g4dn.yaml: enables n-gram speculative decoding on T4 (zero extra draft model).
+# Best observed at low concurrency (c=1..8) where decode is memory-bandwidth bound.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-t4-speculative.yaml
+vllm:
+  speculativeModel: "[ngram]"
+  numSpeculativeTokens: 5
+  ngramPromptLookupMax: 4

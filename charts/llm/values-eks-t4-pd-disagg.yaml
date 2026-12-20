@@ -1,0 +1,11 @@
+# Overlay for values-eks-g4dn.yaml: Disaggregated Prefill / Decode (P/D) + LMCache
+# across 2x g4dn.xlarge ($1.05/hr). Requires vllm >= v0.7 image with PyNccl/LMCache.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-t4-pd-disagg.yaml
+pdDisagg:
+  enabled: true
+  kvConnector: PyNcclConnector
+  kvPort: 14579
+  lmcacheCpuGb: 4
+
+keda:
+  enabled: false

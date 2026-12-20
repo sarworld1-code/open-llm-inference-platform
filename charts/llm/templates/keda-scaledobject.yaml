@@ -1,0 +1,34 @@
+{{- if .Values.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: vllm
+  pollingInterval: 15
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.keda.maxReplicaCount }}
+  fallback:
+    failureThreshold: 3
+    replicas: {{ .Values.keda.minReplicaCount }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | quote }}
+        metricName: {{ .Values.keda.metricName | quote }}
+        threshold: {{ .Values.keda.threshold | quote }}
+        query: sum(vllm:num_requests_waiting) OR sum(vllm_num_requests_waiting) OR vector(0)
+    {{- if .Values.keda.kvCacheThreshold }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.keda.prometheusAddress | quote }}
+        metricName: vllm_gpu_cache_usage_perc
+        threshold: {{ .Values.keda.kvCacheThreshold | quote }}
+        query: sum(vllm:gpu_cache_usage_perc) OR sum(vllm_gpu_cache_usage_perc) OR vector(0)
+    {{- end }}
+{{- end }}

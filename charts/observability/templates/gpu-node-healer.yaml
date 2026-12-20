@@ -1,0 +1,82 @@
+{{- if .Values.gpuHealer.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpu-node-healer
+  namespace: {{ .Values.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gpu-node-healer
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gpu-node-healer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gpu-node-healer
+subjects:
+  - kind: ServiceAccount
+    name: gpu-node-healer
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gpu-node-healer
+  namespace: {{ .Values.namespace }}
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: gpu-node-healer
+          restartPolicy: OnFailure
+          containers:
+            - name: healer
+              image: {{ .Values.gpuHealer.image | default "python:3.13-slim" }}
+              command: ["python3", "-c"]
+              args:
+                - |
+                  import json, os, ssl, urllib.parse, urllib.request
+                  prom = os.environ["PROM_URL"]
+                  q = "(increase(DCGM_FI_DEV_XID_ERRORS[5m])>0)or(increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m])>0)"
+                  data = json.loads(urllib.request.urlopen(f"{prom}/api/v1/query?query={urllib.parse.quote(q)}", timeout=15).read())
+                  bad = sorted({r["metric"].get("node") for r in data.get("data", {}).get("result", []) if r.get("metric", {}).get("node")})
+                  if not bad:
+                      print("GPU_HEALER_OK: all GPU nodes healthy")
+                      raise SystemExit(0)
+                  tok = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
+                  ctx = ssl.create_default_context(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+                  for node in bad:
+                      print(f"GPU_HEALER: cordoning unhealthy GPU node {node}")
+                      req = urllib.request.Request(
+                          f"https://kubernetes.default.svc/api/v1/nodes/{node}",
+                          data=json.dumps({"spec": {"unschedulable": True}}).encode(),
+                          headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/strategic-merge-patch+json"},
+                          method="PATCH",
+                      )
+                      with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+                          print(f"CORDON {node} -> {resp.status}")
+              env:
+                - name: PROM_URL
+                  value: {{ .Values.gpuHealer.prometheusUrl | quote }}
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+{{- end }}

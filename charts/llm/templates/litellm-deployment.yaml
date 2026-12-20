@@ -1,0 +1,130 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: litellm
+spec:
+  {{- if not .Values.litellm.hpa.enabled }}
+  replicas: {{ .Values.litellm.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: litellm
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/litellm-configmap.yaml") . | sha256sum }}
+      labels:
+        app: litellm
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: {{ .Values.litellm.enableServiceLinks }}
+      terminationGracePeriodSeconds: {{ .Values.litellm.terminationGracePeriodSeconds | default 60 }}
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: litellm
+      # Prefer system/CPU pool — no GPU taint
+      containers:
+        - name: litellm
+          image: {{ .Values.litellm.image }}
+          args:
+            - --config
+            - /config/config.yaml
+            - --host
+            - 0.0.0.0
+            - --port
+            - "4000"
+          env:
+            - name: GATEWAY_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.masterKeySecretName }}
+                  key: {{ .Values.litellm.masterKeySecretKey }}
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.vllmApiKeySecretName }}
+                  key: {{ .Values.litellm.vllmApiKeySecretKey }}
+            {{- if .Values.litellm.redis.enabled }}
+            - name: REDIS_HOST
+              value: litellm-redis.{{ .Values.namespace }}.svc.cluster.local
+            - name: REDIS_PORT
+              value: {{ .Values.litellm.redis.port | quote }}
+            {{- end }}
+            {{- if .Values.litellm.postgres.enabled }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.postgres.secretName }}
+                  key: {{ .Values.litellm.postgres.secretKey }}
+            {{- end }}
+            {{- if .Values.litellm.tracing.enabled }}
+            - name: OTEL_SERVICE_NAME
+              value: litellm
+            - name: OTEL_EXPORTER
+              value: otlp_http
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ printf "%s/v1/traces" (trimSuffix "/" .Values.litellm.tracing.otlpEndpoint) | quote }}
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ printf "%s/v1/traces" (trimSuffix "/" .Values.litellm.tracing.otlpEndpoint) | quote }}
+            - name: OTEL_ENDPOINT
+              value: {{ printf "%s/v1/traces" (trimSuffix "/" .Values.litellm.tracing.otlpEndpoint) | quote }}
+            {{- end }}
+            - name: HOME
+              value: /tmp
+          ports:
+            - name: http
+              containerPort: 4000
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.litellm.resources | nindent 12 }}
+          startupProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health/liveliness
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 10"]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: litellm-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

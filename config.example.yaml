@@ -1,0 +1,36 @@
+# Copy this file to config.yaml (gitignored) and customize for your AWS account / GitHub fork.
+# Local Docker Compose mode (Tier 0) works out of the box with ZERO cloud config!
+
+project:
+  name: open-llm-inference
+  environment: prod
+
+aws:
+  region: us-east-2
+  # Optional named AWS CLI profile (leave empty to use default env/SSO credentials)
+  profile: ""
+  cluster_name: open-llm-prod
+  # Choose your GPU tier:
+  #   Tier 1 (Single GPU, ~$0.53/hr):  gpu_instance_types: ["g4dn.xlarge"],   helm_values: "values-eks-single-gpu.yaml"
+  #   Tier 2 (Multi-GPU TP=4, ~$3.91/hr): gpu_instance_types: ["g4dn.12xlarge"], helm_values: "values-eks-multi-gpu.yaml"
+  #   Tier 2 (L4 FP8/BF16, ~$4.60/hr):    gpu_instance_types: ["g6.12xlarge"],   helm_values: "values-eks-multi-gpu-l4.yaml"
+  gpu_instance_types:
+    - g4dn.xlarge
+  # Optional AZ pin (e.g. "us-east-2b") if AWS has capacity in a specific AZ; leave "" for all private subnets
+  gpu_availability_zone: ""
+  gpu_desired_size: 1
+  gpu_max_size: 2
+
+gitops:
+  # Upstream repo (or replace with your fork URL to customize Helm/GitOps)
+  repo_url: https://github.com/sarworld1-code/open-llm-inference-platform.git
+  target_revision: main
+  helm_values_file: values-eks-single-gpu.yaml
+
+local:
+  gateway_url: http://127.0.0.1:4000
+  grafana_url: http://127.0.0.1:3000
+  grafana_user: admin
+  grafana_password: change-me-local
+  api_key: sk-local-dev-key
+  model_name: local-qwen-7b

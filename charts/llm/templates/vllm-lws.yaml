@@ -1,0 +1,167 @@
+{{- if .Values.vllm.lws.enabled }}
+{{- /*
+Multi-node Pipeline + Tensor Parallelism (PP > 1) via Kubernetes LeaderWorkerSet (LWS).
+Requires the LeaderWorkerSet CRD (leaderworkerset.x-k8s.io/v1) installed in the cluster.
+Leader runs Ray head + vLLM API server on :8000; workers join the Ray cluster over EFA/NCCL.
+*/ -}}
+apiVersion: leaderworkerset.x-k8s.io/v1
+kind: LeaderWorkerSet
+metadata:
+  name: vllm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+spec:
+  replicas: {{ .Values.vllm.replicas }}
+  leaderWorkerTemplate:
+    size: {{ .Values.vllm.pipelineParallelSize | default 2 }}
+    restartPolicy: RecreateGroupOnPodRestart
+    leaderTemplate:
+      metadata:
+        labels:
+          app: vllm
+          vllm.role: leader
+          {{- include "llm.labels" . | nindent 10 }}
+        annotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8000"
+          prometheus.io/path: "/metrics"
+      spec:
+        serviceAccountName: {{ .Values.vllm.serviceAccountName }}
+        automountServiceAccountToken: false
+        enableServiceLinks: {{ .Values.vllm.enableServiceLinks }}
+        terminationGracePeriodSeconds: {{ .Values.vllm.terminationGracePeriodSeconds | default 90 }}
+        securityContext:
+          {{- include "llm.podSecurityContext" . | nindent 10 }}
+        nodeSelector:
+          {{- toYaml .Values.vllm.nodeSelector | nindent 10 }}
+        tolerations:
+          {{- toYaml .Values.vllm.tolerations | nindent 10 }}
+        containers:
+          - name: vllm-leader
+            image: {{ .Values.vllm.image }}
+            command: ["/bin/sh", "-c"]
+            args:
+              - |
+                ray start --head --port=6379 --num-gpus={{ .Values.vllm.tensorParallelSize }} --disable-usage-stats && \
+                exec python3 -m vllm.entrypoints.openai.api_server \
+                  --model {{ if .Values.model.s3Uri }}/model-cache/s3-model --served-model-name {{ .Values.model.id }}{{ else }}{{ .Values.model.id }} --download-dir /model-cache/{{ .Values.model.id }}{{ end }} \
+                  --host 0.0.0.0 --port 8000 \
+                  --tensor-parallel-size {{ .Values.vllm.tensorParallelSize }} \
+                  --pipeline-parallel-size {{ .Values.vllm.pipelineParallelSize }} \
+                  --distributed-executor-backend ray \
+                  --max-model-len {{ .Values.vllm.maxModelLen }} \
+                  --gpu-memory-utilization {{ .Values.vllm.gpuMemoryUtilization }} \
+                  --max-num-batched-tokens {{ .Values.vllm.maxNumBatchedTokens }} \
+                  --max-num-seqs {{ .Values.vllm.maxNumSeqs }} \
+                  --dtype {{ .Values.vllm.dtype }} \
+                  {{- if .Values.vllm.enableChunkedPrefill }} --enable-chunked-prefill{{ end }} \
+                  {{- if .Values.vllm.enablePrefixCaching }} --enable-prefix-caching{{ end }} \
+                  {{- if .Values.vllm.disableLogRequests }} --no-enable-log-requests{{ end }} \
+                  {{- if .Values.vllm.enableExpertParallel }} --enable-expert-parallel{{ end }} \
+                  {{- if .Values.vllm.quantization }} --quantization {{ .Values.vllm.quantization }}{{ end }}
+            env:
+              - name: HOME
+                value: /tmp
+              - name: HF_HOME
+                value: /model-cache
+              - name: NCCL_DEBUG
+                value: {{ .Values.vllm.nccl.debug | default "WARN" | quote }}
+              {{- if .Values.vllm.nccl.efaEnabled }}
+              - name: FI_PROVIDER
+                value: efa
+              - name: NCCL_PROTO
+                value: simple
+              {{- end }}
+              - name: VLLM_API_KEY
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ .Values.litellm.vllmApiKeySecretName }}
+                    key: {{ .Values.litellm.vllmApiKeySecretKey }}
+            ports:
+              - name: http
+                containerPort: 8000
+              - name: ray-gcs
+                containerPort: 6379
+            securityContext:
+              {{- include "llm.restrictedContainerSecurity" . | nindent 14 }}
+            resources:
+              {{- toYaml .Values.vllm.resources | nindent 14 }}
+            volumeMounts:
+              - name: cache
+                mountPath: /model-cache
+              - name: shm
+                mountPath: /dev/shm
+              - name: tmp
+                mountPath: /tmp
+        volumes:
+          - name: cache
+            emptyDir:
+              sizeLimit: {{ .Values.model.emptyDirSizeLimit }}
+          - name: shm
+            emptyDir:
+              medium: Memory
+              sizeLimit: {{ .Values.vllm.shmSizeLimit }}
+          - name: tmp
+            emptyDir:
+              sizeLimit: 1Gi
+    workerTemplate:
+      metadata:
+        labels:
+          app: vllm-worker
+          vllm.role: worker
+          {{- include "llm.labels" . | nindent 10 }}
+      spec:
+        serviceAccountName: {{ .Values.vllm.serviceAccountName }}
+        automountServiceAccountToken: false
+        enableServiceLinks: {{ .Values.vllm.enableServiceLinks }}
+        securityContext:
+          {{- include "llm.podSecurityContext" . | nindent 10 }}
+        nodeSelector:
+          {{- toYaml .Values.vllm.nodeSelector | nindent 10 }}
+        tolerations:
+          {{- toYaml .Values.vllm.tolerations | nindent 10 }}
+        containers:
+          - name: vllm-worker
+            image: {{ .Values.vllm.image }}
+            command: ["/bin/sh", "-c"]
+            args:
+              - |
+                exec ray start --address="${LWS_LEADER_ADDRESS}:6379" --num-gpus={{ .Values.vllm.tensorParallelSize }} --block --disable-usage-stats
+            env:
+              - name: HOME
+                value: /tmp
+              - name: HF_HOME
+                value: /model-cache
+              - name: NCCL_DEBUG
+                value: {{ .Values.vllm.nccl.debug | default "WARN" | quote }}
+              {{- if .Values.vllm.nccl.efaEnabled }}
+              - name: FI_PROVIDER
+                value: efa
+              - name: NCCL_PROTO
+                value: simple
+              {{- end }}
+            securityContext:
+              {{- include "llm.restrictedContainerSecurity" . | nindent 14 }}
+            resources:
+              {{- toYaml .Values.vllm.resources | nindent 14 }}
+            volumeMounts:
+              - name: cache
+                mountPath: /model-cache
+              - name: shm
+                mountPath: /dev/shm
+              - name: tmp
+                mountPath: /tmp
+        volumes:
+          - name: cache
+            emptyDir:
+              sizeLimit: {{ .Values.model.emptyDirSizeLimit }}
+          - name: shm
+            emptyDir:
+              medium: Memory
+              sizeLimit: {{ .Values.vllm.shmSizeLimit }}
+          - name: tmp
+            emptyDir:
+              sizeLimit: 1Gi
+{{- end }}

@@ -1,0 +1,314 @@
+{{- if .Values.router.enabled }}
+{{- $mode := .Values.router.mode | default "kv-aware" }}
+{{- /*
+L7 KV-Prefix & Queue-Aware Inference Router.
+mode="kv-aware": lightweight Python L7 SSE router (llm-d EPP pattern) that resolves
+  vllm-api-headless pod IPs, polls /metrics (waiting queue + KV cache %), and hashes
+  prompt prefixes to route multi-turn/RAG requests to the GPU pod holding their KV blocks.
+mode="envoy": Envoy STRICT_DNS + RING_HASH on x-session-id.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inference-router-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+data:
+{{- if eq $mode "kv-aware" }}
+  kv_router.py: |
+    import hashlib, http.client, json, os, socket, threading, time, urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    HEADLESS = os.environ["VLLM_HEADLESS_HOST"]
+    VLLM_PORT = int(os.environ.get("VLLM_PORT", "8000"))
+    LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8000"))
+    PREFIX_CHARS = int(os.environ.get("PREFIX_CHARS", "512"))
+
+    state_lock = threading.Lock()
+    pod_stats = {}  # ip -> {"waiting": float, "kv": float, "ts": float}
+
+    def discover_and_poll():
+        while True:
+            try:
+                ips = sorted({r[4][0] for r in socket.getaddrinfo(HEADLESS, VLLM_PORT, socket.AF_INET, socket.SOCK_STREAM)})
+            except Exception:
+                ips = []
+            fresh = {}
+            for ip in ips:
+                waiting, kv = 0.0, 0.0
+                try:
+                    with urllib.request.urlopen(f"http://{ip}:{VLLM_PORT}/metrics", timeout=1.5) as resp:
+                        for raw in resp:
+                            line = raw.decode("utf-8", "ignore")
+                            if line.startswith("vllm:num_requests_waiting"):
+                                waiting = float(line.rsplit(" ", 1)[-1])
+                            elif line.startswith("vllm:gpu_cache_usage_perc"):
+                                kv = float(line.rsplit(" ", 1)[-1])
+                    fresh[ip] = {"waiting": waiting, "kv": kv, "ts": time.time()}
+                except Exception:
+                    pass
+            if fresh:
+                with state_lock:
+                    pod_stats.clear()
+                    pod_stats.update(fresh)
+            time.sleep(2.0)
+
+    def extract_prefix_key(body_bytes, headers):
+        sid = headers.get("x-session-id") or headers.get("x-prefix-hash")
+        if sid:
+            return sid
+        try:
+            data = json.loads(body_bytes)
+            msgs = data.get("messages") or []
+            text = "".join(str(m.get("content", "")) for m in msgs[:2])[:PREFIX_CHARS]
+            if not text:
+                text = str(data.get("prompt", ""))[:PREFIX_CHARS]
+            return text or "default"
+        except Exception:
+            return "default"
+
+    def pick_pod(prefix_key):
+        with state_lock:
+            snap = dict(pod_stats)
+        if not snap:
+            return None
+        ips = sorted(snap.keys())
+        if len(ips) == 1:
+            return ips[0]
+        # Consistent hash primary + queue/KV-aware spillover (llm-d EPP heuristic)
+        h = int(hashlib.sha256(prefix_key.encode("utf-8")).hexdigest(), 16)
+        primary = ips[h % len(ips)]
+        p_stat = snap[primary]
+        best = min(ips, key=lambda ip: (snap[ip]["waiting"], snap[ip]["kv"]))
+        if p_stat["waiting"] <= snap[best]["waiting"] + 2 and p_stat["kv"] < 0.85:
+            return primary
+        return best
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, fmt, *args):
+            pass
+        def _forward(self):
+            if self.path == "/health":
+                self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok"); return
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            body = self.rfile.read(length) if length > 0 else b""
+            pkey = extract_prefix_key(body, self.headers) if body else "get"
+            target = pick_pod(pkey)
+            if not target:
+                self.send_error(503, "No healthy vLLM pods"); return
+            fwd_headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection", "transfer-encoding")}
+            conn = http.client.HTTPConnection(target, VLLM_PORT, timeout=300)
+            try:
+                conn.request(self.command, self.path, body=body if body else None, headers=fwd_headers)
+                resp = conn.getresponse()
+                self.send_response(resp.status, resp.reason)
+                is_chunked = False
+                for k, v in resp.getheaders():
+                    kl = k.lower()
+                    if kl in ("connection", "keep-alive", "transfer-encoding"):
+                        if kl == "transfer-encoding" and "chunked" in v.lower():
+                            is_chunked = True
+                        continue
+                    self.send_header(k, v)
+                self.send_header("X-Routed-Pod", target)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                while True:
+                    chunk = resp.read(4096) if not is_chunked else resp.read1(4096)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                # Propagate client disconnect cancellation by closing upstream socket immediately
+                pass
+            finally:
+                conn.close()
+        def do_GET(self): self._forward()
+        def do_POST(self): self._forward()
+
+    threading.Thread(target=discover_and_poll, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), ProxyHandler).serve_forever()
+{{- else }}
+  envoy.yaml: |
+    admin:
+      address:
+        socket_address:
+          address: 127.0.0.1
+          port_value: 9901
+    static_resources:
+      listeners:
+        - name: http_listener
+          address:
+            socket_address:
+              address: 0.0.0.0
+              port_value: {{ .Values.vllm.service.port }}
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: inference_router
+                    stream_idle_timeout: {{ .Values.router.streamIdleTimeout | default "300s" }}
+                    route_config:
+                      name: vllm_routes
+                      virtual_hosts:
+                        - name: vllm_backend
+                          domains: ["*"]
+                          routes:
+                            - match:
+                                prefix: "/"
+                              route:
+                                cluster: vllm_pods
+                                timeout: {{ .Values.router.requestTimeout | default "300s" }}
+                                hash_policy:
+                                  - header:
+                                      header_name: {{ .Values.router.affinityHeader | default "x-session-id" | quote }}
+                                    terminal: true
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+      clusters:
+        - name: vllm_pods
+          type: STRICT_DNS
+          dns_lookup_family: V4_ONLY
+          lb_policy: RING_HASH
+          ring_hash_lb_config:
+            minimum_ring_size: 1024
+          connect_timeout: 3s
+          health_checks:
+            - timeout: 2s
+              interval: 5s
+              unhealthy_threshold: 2
+              healthy_threshold: 1
+              http_health_check:
+                path: /health
+          load_assignment:
+            cluster_name: vllm_pods
+            endpoints:
+              - lb_endpoints:
+                  - endpoint:
+                      address:
+                        socket_address:
+                          address: {{ .Values.vllm.serviceName }}-headless.{{ .Values.namespace }}.svc.cluster.local
+                          port_value: {{ .Values.vllm.service.port }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-router
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: inference-router
+spec:
+  replicas: {{ .Values.router.replicas | default 2 }}
+  selector:
+    matchLabels:
+      app: inference-router
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ .Values.router | toYaml | sha256sum }}
+      labels:
+        app: inference-router
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      containers:
+        {{- if eq $mode "kv-aware" }}
+        - name: kv-router
+          image: {{ .Values.router.kvRouterImage | default "python:3.13-slim" }}
+          command: ["python3", "/etc/router/kv_router.py"]
+          env:
+            - name: VLLM_HEADLESS_HOST
+              value: {{ .Values.vllm.serviceName }}-headless.{{ .Values.namespace }}.svc.cluster.local
+            - name: VLLM_PORT
+              value: {{ .Values.vllm.service.port | quote }}
+            - name: LISTEN_PORT
+              value: {{ .Values.vllm.service.port | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.vllm.service.port }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.router.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/router
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+        {{- else }}
+        - name: envoy
+          image: {{ .Values.router.image }}
+          args:
+            - -c
+            - /etc/envoy/envoy.yaml
+            - --concurrency
+            - "2"
+          ports:
+            - name: http
+              containerPort: {{ .Values.vllm.service.port }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.router.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/envoy
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: inference-router-config
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-router
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: inference-router
+spec:
+  type: ClusterIP
+  selector:
+    app: inference-router
+  ports:
+    - name: http
+      port: {{ .Values.vllm.service.port }}
+      targetPort: http
+{{- end }}

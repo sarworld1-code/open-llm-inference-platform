@@ -1,0 +1,42 @@
+{{- if .Values.downloadJob.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-download
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      # Can run on CPU system pool
+      containers:
+        - name: download
+          image: {{ .Values.downloadJob.image }}
+          command: ["bash", "-lc"]
+          args:
+            - |
+              set -euo pipefail
+              pip install -q "huggingface_hub[cli]"
+              huggingface-cli download {{ .Values.model.id }} --local-dir /model-cache/{{ .Values.model.id }}
+          resources:
+            {{- toYaml .Values.downloadJob.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /model-cache
+          {{- if .Values.downloadJob.hfTokenSecretName }}
+          env:
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.downloadJob.hfTokenSecretName }}
+                  key: HF_TOKEN
+          {{- end }}
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: model-cache
+{{- end }}

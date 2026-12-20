@@ -1,0 +1,6 @@
+apiVersion: v2
+name: observability
+description: Declarative GitOps observability stack (Prometheus, Grafana, DCGM, node-exporter, kube-state-metrics)
+type: application
+version: 0.1.0
+appVersion: "2.55.1"

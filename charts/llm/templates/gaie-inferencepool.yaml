@@ -1,0 +1,94 @@
+{{- if .Values.gaie.enabled }}
+{{- /*
+Kubernetes Gateway API Inference Extension (GAIE) / llm-d Endpoint Picker (EPP).
+Requires GAIE CRDs (inference.networking.x-k8s.io/v1alpha2) + Envoy Gateway / kgateway.
+Routes requests using live vLLM KV-cache hit & queue metrics instead of L4 ClusterIP.
+*/ -}}
+apiVersion: inference.networking.x-k8s.io/v1alpha2
+kind: InferencePool
+metadata:
+  name: vllm-pool
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  targetPortNumber: {{ .Values.vllm.service.port }}
+  selector:
+    app: vllm
+  extensionRef:
+    name: vllm-epp
+---
+apiVersion: inference.networking.x-k8s.io/v1alpha2
+kind: InferenceModel
+metadata:
+  name: {{ .Values.litellm.config.modelName }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  modelName: {{ .Values.model.id }}
+  criticality: {{ .Values.gaie.criticality | default "Critical" }}
+  poolRef:
+    name: vllm-pool
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-epp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm-epp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm-epp
+  template:
+    metadata:
+      labels:
+        app: vllm-epp
+    spec:
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: epp
+          image: {{ .Values.gaie.eppImage | default "registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2" }}
+          args:
+            - -poolName
+            - vllm-pool
+            - -poolNamespace
+            - {{ .Values.namespace }}
+            - -v
+            - "2"
+          ports:
+            - name: grpc
+              containerPort: 9002
+            - name: metrics
+              containerPort: 9090
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-epp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: vllm-epp
+  ports:
+    - name: grpc
+      port: 9002
+      targetPort: grpc
+{{- end }}

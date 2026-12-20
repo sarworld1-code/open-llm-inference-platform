@@ -1,0 +1,251 @@
+{{- if and (not .Values.vllm.lws.enabled) (not .Values.pdDisagg.enabled) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+spec:
+  progressDeadlineSeconds: {{ .Values.vllm.progressDeadlineSeconds | default 600 }}
+  {{- if not .Values.keda.enabled }}
+  replicas: {{ .Values.vllm.replicas }}
+  {{- end }}
+  {{- if eq (int .Values.vllm.replicas) 1 }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+        {{- include "llm.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: {{ .Values.vllm.serviceAccountName }}
+      automountServiceAccountToken: false
+      enableServiceLinks: {{ .Values.vllm.enableServiceLinks }}
+      terminationGracePeriodSeconds: {{ .Values.vllm.terminationGracePeriodSeconds | default 90 }}
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      nodeSelector:
+        {{- toYaml .Values.vllm.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml .Values.vllm.tolerations | nindent 8 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: vllm
+                topologyKey: kubernetes.io/hostname
+      {{- if .Values.model.s3Uri }}
+      initContainers:
+        - name: sync-model-from-s3
+          image: {{ .Values.model.s3SyncImage }}
+          args:
+            - s3
+            - sync
+            - {{ .Values.model.s3Uri | quote }}
+            - /model-cache/s3-model
+            - --only-show-errors
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 1Gi
+          volumeMounts:
+            - name: cache
+              mountPath: /model-cache
+            - name: tmp
+              mountPath: /tmp
+      {{- end }}
+      containers:
+        - name: vllm
+          image: {{ .Values.vllm.image }}
+          args:
+            - --model
+            {{- if .Values.model.s3Uri }}
+            - /model-cache/s3-model
+            - --served-model-name
+            - {{ .Values.model.id | quote }}
+            {{- else }}
+            - {{ .Values.model.id | quote }}
+            - --download-dir
+            - /model-cache/{{ .Values.model.id }}
+            {{- end }}
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --max-model-len
+            - {{ .Values.vllm.maxModelLen | quote }}
+            - --gpu-memory-utilization
+            - {{ .Values.vllm.gpuMemoryUtilization | quote }}
+            - --max-num-batched-tokens
+            - {{ .Values.vllm.maxNumBatchedTokens | quote }}
+            - --max-num-seqs
+            - {{ .Values.vllm.maxNumSeqs | quote }}
+            - --dtype
+            - {{ .Values.vllm.dtype | quote }}
+            {{- if .Values.vllm.enableChunkedPrefill }}
+            - --enable-chunked-prefill
+            {{- end }}
+            {{- if .Values.vllm.enablePrefixCaching }}
+            - --enable-prefix-caching
+            {{- end }}
+            {{- if .Values.vllm.disableLogRequests }}
+            - --no-enable-log-requests
+            {{- end }}
+            {{- if .Values.vllm.quantization }}
+            - --quantization
+            - {{ .Values.vllm.quantization | quote }}
+            {{- end }}
+            {{- if .Values.vllm.speculativeModel }}
+            - --speculative-model
+            - {{ .Values.vllm.speculativeModel | quote }}
+            - --num-speculative-tokens
+            - {{ .Values.vllm.numSpeculativeTokens | default 5 | quote }}
+            {{- if eq .Values.vllm.speculativeModel "[ngram]" }}
+            - --ngram-prompt-lookup-max
+            - {{ .Values.vllm.ngramPromptLookupMax | default 4 | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.vllm.enableLora }}
+            - --enable-lora
+            - --max-loras
+            - {{ .Values.vllm.maxLoras | default 4 | quote }}
+            - --max-lora-rank
+            - {{ .Values.vllm.maxLoraRank | default 16 | quote }}
+            {{- end }}
+            {{- if gt (int .Values.vllm.tensorParallelSize) 1 }}
+            - --tensor-parallel-size
+            - {{ .Values.vllm.tensorParallelSize | quote }}
+            {{- end }}
+            {{- if gt (int .Values.vllm.pipelineParallelSize) 1 }}
+            - --pipeline-parallel-size
+            - {{ .Values.vllm.pipelineParallelSize | quote }}
+            {{- end }}
+            {{- if .Values.vllm.enableExpertParallel }}
+            - --enable-expert-parallel
+            {{- end }}
+            {{- if .Values.vllm.distributedExecutorBackend }}
+            - --distributed-executor-backend
+            - {{ .Values.vllm.distributedExecutorBackend | quote }}
+            {{- end }}
+            {{- if .Values.vllm.kvTransferConfig }}
+            - --kv-transfer-config
+            - {{ .Values.vllm.kvTransferConfig | quote }}
+            {{- end }}
+            {{- if .Values.vllm.enforceEager }}
+            - --enforce-eager
+            {{- end }}
+            {{- if .Values.vllm.otlpTracesEndpoint }}
+            - --otlp-traces-endpoint
+            - {{ .Values.vllm.otlpTracesEndpoint | quote }}
+            {{- end }}
+            {{- range .Values.vllm.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: USER
+              value: vllm
+            - name: LOGNAME
+              value: vllm
+            - name: HF_HOME
+              value: /model-cache
+            - name: TORCHINDUCTOR_CACHE_DIR
+              value: /tmp/torchinductor
+            - name: TRITON_CACHE_DIR
+              value: /tmp/triton
+            - name: VLLM_CACHE_ROOT
+              value: /tmp/vllm
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.vllmApiKeySecretName }}
+                  key: {{ .Values.litellm.vllmApiKeySecretKey }}
+            {{- if or (gt (int .Values.vllm.tensorParallelSize) 1) (gt (int .Values.vllm.pipelineParallelSize) 1) }}
+            - name: NCCL_DEBUG
+              value: {{ .Values.vllm.nccl.debug | default "WARN" | quote }}
+            {{- if .Values.vllm.nccl.ibDisable }}
+            - name: NCCL_IB_DISABLE
+              value: "1"
+            {{- end }}
+            {{- if .Values.vllm.nccl.efaEnabled }}
+            - name: FI_PROVIDER
+              value: efa
+            - name: NCCL_PROTO
+              value: simple
+            {{- end }}
+            {{- end }}
+            {{- with .Values.vllm.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.vllm.resources | nindent 12 }}
+          startupProbe:
+            {{- toYaml .Values.vllm.startupProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.vllm.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.vllm.livenessProbe | nindent 12 }}
+          {{- if gt (int (.Values.vllm.preStopSleepSeconds | default 0)) 0 }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep {{ .Values.vllm.preStopSleepSeconds }}"]
+          {{- end }}
+          volumeMounts:
+            - name: cache
+              mountPath: /model-cache
+            - name: shm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cache
+          {{- if eq .Values.model.cacheMode "pvc" }}
+          persistentVolumeClaim:
+            claimName: model-cache
+          {{- else if eq .Values.model.cacheMode "nvme" }}
+          hostPath:
+            path: {{ .Values.model.nvmeHostPath | default "/mnt/k8s-disks/0" }}
+            type: DirectoryOrCreate
+          {{- else }}
+          emptyDir:
+            sizeLimit: {{ .Values.model.emptyDirSizeLimit }}
+          {{- end }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.vllm.shmSizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+{{- end }}

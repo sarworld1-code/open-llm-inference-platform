@@ -1,0 +1,117 @@
+# EKS g4dn.xlarge (T4) private production profile — synced by Argo Application `llm`.
+namespace: llm
+
+model:
+  id: Qwen/Qwen2.5-1.5B-Instruct
+  # Per-pod emptyDir avoids RWO EBS Multi-Attach deadlocks when KEDA scales vLLM across GPU nodes.
+  cacheMode: emptyDir
+  emptyDirSizeLimit: 30Gi
+  storageClass: gp3
+  # Optional private S3 prefix (e.g. s3://<your-artifacts-bucket>/models/Qwen--Qwen2.5-1.5B-Instruct/) for fast cold starts.
+  s3Uri: ""
+
+vllm:
+  serviceName: vllm-api
+  serviceAccountName: vllm
+  enableServiceLinks: false
+  replicas: 1
+  dtype: half
+  quantization: ""
+  maxModelLen: 4096
+  # Chunked prefill + 1024 token batch cap eliminates the 318ms prefill storm measured on T4.
+  enableChunkedPrefill: true
+  maxNumBatchedTokens: 1024
+  enablePrefixCaching: true
+  disableLogRequests: true
+  maxNumSeqs: 64
+  gpuMemoryUtilization: "0.85"
+  nodeSelector:
+    workload: gpu
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 2Gi
+      nvidia.com/gpu: 1
+    limits:
+      cpu: "3"
+      memory: 14Gi
+      ephemeral-storage: 10Gi
+      nvidia.com/gpu: 1
+
+litellm:
+  image: ghcr.io/berriai/litellm:v1.114.2
+  replicas: 2
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 60
+  service:
+    type: ClusterIP
+    port: 4000
+  masterKeySecretName: llm-gateway-keys
+  masterKeySecretKey: master_key
+  vllmApiKeySecretName: llm-gateway-keys
+  vllmApiKeySecretKey: api_key
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: "1500m"
+      memory: 2Gi
+      ephemeral-storage: 512Mi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  redis:
+    enabled: true
+  config:
+    modelName: lab-qwen-1.5b
+    rpm: 600
+    # Sized from T4 Stage 2 benchmark (c=24: 915 tok/s, TTFT p95 183ms, ITL p95 49ms).
+    maxParallelRequests: 24
+    requestTimeout: 120
+    dropParams: true
+    numRetries: 0
+  tracing:
+    enabled: true
+    otlpEndpoint: http://tempo.observability.svc.cluster.local:4318
+    turnOffMessageLogging: true
+
+pdb:
+  maxUnavailable: 1
+
+# KEDA scales vLLM 1 -> 2 on queue depth OR proactive KV cache pressure (>80%); Cluster Autoscaler provisions GPU node #2.
+keda:
+  enabled: true
+  minReplicaCount: 1
+  maxReplicaCount: 2
+  cooldownPeriod: 300
+  threshold: "4"
+  kvCacheThreshold: "0.80"
+  prometheusAddress: http://prometheus.observability.svc.cluster.local:9090
+  metricName: vllm_num_requests_waiting
+
+networkPolicy:
+  enabled: true
+
+router:
+  enabled: true
+  mode: kv-aware
+  replicas: 1
+
+evalGate:
+  enabled: true
+
+downloadJob:
+  enabled: false

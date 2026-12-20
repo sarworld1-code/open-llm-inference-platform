@@ -1,0 +1,14 @@
+{{- if .Values.litellm.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: litellm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.litellm.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app: litellm
+{{- end }}

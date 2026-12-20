@@ -1,0 +1,119 @@
+{{- if .Values.evalGate.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: llm-eval-gate
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: llm-eval-gate
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 1800
+  template:
+    metadata:
+      labels:
+        app: llm-eval-gate
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: eval-gate
+          image: {{ .Values.evalGate.image | default "python:3.13-slim" }}
+          command: ["python3", "-c"]
+          args:
+            - |
+              import json, os, re, time, urllib.request
+              url = f"http://litellm.{os.environ['NS']}.svc.cluster.local:{os.environ['PORT']}/v1/chat/completions"
+              key = os.environ["GATEWAY_MASTER_KEY"]
+              model = os.environ["MODEL_NAME"]
+              def has_json_keys(t):
+                m = re.search(r"\{.*\}", t, re.S)
+                if not m:
+                  return False
+                o = json.loads(m.group(0))
+                return isinstance(o, dict) and "status" in o and "service" in o
+              cases = [
+                ("arithmetic", "Compute 17 * 24. Reply with the integer only.", lambda t: "408" in t, False),
+                ("factual_qa", "Which planet is known as the Red Planet? Reply with one word.", lambda t: "mars" in t.lower(), False),
+                ("json_schema", 'Output valid JSON with keys "status" and "service" for a healthy API.', has_json_keys, True),
+              ]
+              passed = 0
+              worst = 0.0
+              # Wait up to 180s for cold-starting vLLM + LiteLLM to serve 200 before running eval gate
+              for _ in range(36):
+                try:
+                  probe = json.dumps({"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 4}).encode()
+                  with urllib.request.urlopen(urllib.request.Request(url, data=probe, headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"}, method="POST"), timeout=15) as r:
+                    if r.status == 200:
+                      break
+                except Exception:
+                  time.sleep(5)
+              for name, prompt, check, use_json in cases:
+                req_obj = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 128, "temperature": 0.0}
+                if use_json:
+                  req_obj["response_format"] = {"type": "json_object"}
+                body = json.dumps(req_obj).encode()
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"}, method="POST")
+                t0 = time.perf_counter()
+                try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                    txt = json.loads(r.read())["choices"][0]["message"]["content"]
+                except Exception as exc:
+                  print(f"[FAIL] {name} request error: {exc}")
+                  continue
+                lat = time.perf_counter() - t0
+                worst = max(worst, lat)
+                try:
+                  ok = bool(check(txt))
+                except Exception as exc:
+                  ok = False
+                  print(f"  parse_err={exc} raw={txt[:120]!r}")
+                passed += int(ok)
+                print(f"[{'PASS' if ok else 'FAIL'}] {name} {lat:.2f}s raw={txt[:80]!r}")
+              rate = passed / len(cases)
+              ok_all = rate >= float(os.environ["MIN_PASS"]) and worst <= float(os.environ["MAX_E2E"])
+              print(f"EVAL_GATE={'PASS' if ok_all else 'FAIL'} rate={rate:.2f} worst={worst:.2f}s")
+              raise SystemExit(0 if ok_all else 1)
+          env:
+            - name: HOME
+              value: /tmp
+            - name: NS
+              value: {{ .Values.namespace | quote }}
+            - name: PORT
+              value: {{ .Values.litellm.service.port | quote }}
+            - name: MODEL_NAME
+              value: {{ .Values.litellm.config.modelName | quote }}
+            - name: MIN_PASS
+              value: {{ .Values.evalGate.minPassRate | quote }}
+            - name: MAX_E2E
+              value: {{ .Values.evalGate.maxE2eSeconds | quote }}
+            - name: GATEWAY_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.masterKeySecretName }}
+                  key: {{ .Values.litellm.masterKeySecretKey }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}

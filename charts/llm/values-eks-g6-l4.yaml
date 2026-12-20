@@ -1,0 +1,28 @@
+# Overlay for values-eks-g4dn.yaml: runs on g6.xlarge (1x NVIDIA L4 24GB, Ada Lovelace).
+# Works with your existing 8-vCPU On-Demand G/VT quota. Unlocks BF16, FP8, and FlashAttention-2.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-g6-l4.yaml
+vllm:
+  dtype: bfloat16
+  maxModelLen: 8192
+  maxNumBatchedTokens: 2048
+  maxNumSeqs: 96
+  gpuMemoryUtilization: "0.90"
+  extraArgs:
+    - --kv-cache-dtype
+    - fp8
+  resources:
+    requests:
+      cpu: "3"
+      memory: 8Gi
+      ephemeral-storage: 4Gi
+      nvidia.com/gpu: 1
+    limits:
+      cpu: "4"
+      memory: 15Gi
+      ephemeral-storage: 20Gi
+      nvidia.com/gpu: 1
+
+litellm:
+  config:
+    modelName: lab-qwen-l4-fp8
+    maxParallelRequests: 48

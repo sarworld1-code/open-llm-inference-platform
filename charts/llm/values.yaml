@@ -1,0 +1,264 @@
+# Portable defaults — override per GPU tier (see values-eks-single-gpu.yaml, values-eks-multi-gpu.yaml, values-eks-multi-gpu-l4.yaml).
+namespace: llm
+
+model:
+  id: Qwen/Qwen2.5-1.5B-Instruct
+  # "pvc" (single-replica RWO), "emptyDir" (multi-node KEDA), or "nvme" (fast local instance-store SSD).
+  cacheMode: emptyDir
+  nvmeHostPath: /mnt/k8s-disks/0
+  cachePvcSize: 30Gi
+  emptyDirSizeLimit: 30Gi
+  storageClass: gp3
+  # Optional private S3 prefix (e.g. s3://<your-artifacts-bucket>/models/Qwen--Qwen2.5-1.5B-Instruct/).
+  # When set, an initContainer syncs weights via EKS Pod Identity before vLLM starts.
+  s3Uri: ""
+  s3SyncImage: amazon/aws-cli:2.44.5
+
+vllm:
+  image: vllm/vllm-openai:v0.35.0
+  # Do not name the Service "vllm" — K8s injects VLLM_PORT=tcp://... and breaks the engine.
+  serviceName: vllm-api
+  serviceAccountName: vllm
+  enableServiceLinks: false
+  replicas: 1
+  maxModelLen: 4096
+  gpuMemoryUtilization: "0.85"
+  # Chunked prefill bounds prefill batches to protect decode ITL from prefill storms.
+  enableChunkedPrefill: true
+  maxNumBatchedTokens: 1024
+  enablePrefixCaching: true
+  disableLogRequests: true
+  maxNumSeqs: 64
+  # T4 (CC 7.5) needs half; L4/A10G can use bfloat16/auto.
+  dtype: half
+  quantization: ""
+  # Speculative decoding (e.g. "[ngram]" on T4 without an extra draft model) & Multi-LoRA.
+  speculativeModel: ""
+  numSpeculativeTokens: 5
+  ngramPromptLookupMax: 4
+  enableLora: false
+  maxLoras: 4
+  maxLoraRank: 16
+  # Multi-GPU & distributed parallelism (TP inside a node over NVLink/PCIe; PP across nodes).
+  tensorParallelSize: 1
+  pipelineParallelSize: 1
+  enableExpertParallel: false
+  # Leave empty for TP=1; set "mp" for single-node multi-GPU or "ray" for multi-node PP.
+  distributedExecutorBackend: ""
+  # Optional JSON for P/D disaggregation or LMCache/NIXL KV transfer.
+  kvTransferConfig: ""
+  enforceEager: false
+  terminationGracePeriodSeconds: 90
+  preStopSleepSeconds: 15
+  nccl:
+    debug: WARN
+    ibDisable: false
+    efaEnabled: false
+  extraArgs: []
+  extraEnv: []
+  # Optional LeaderWorkerSet for multi-node PP > 1 (requires LWS CRD installed in cluster).
+  lws:
+    enabled: false
+    efaDevicesPerNode: 0
+  # Optional OTLP HTTP endpoint (requires opentelemetry-exporter-otlp in vLLM image).
+  otlpTracesEndpoint: ""
+  shmSizeLimit: 8Gi
+  resources:
+    requests:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 2Gi
+      nvidia.com/gpu: 1
+    limits:
+      cpu: "3"
+      memory: 14Gi
+      ephemeral-storage: 10Gi
+      nvidia.com/gpu: 1
+  nodeSelector:
+    workload: gpu
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  startupProbe:
+    httpGet:
+      path: /health
+      port: 8000
+    failureThreshold: 60
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: 8000
+    periodSeconds: 5
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: 8000
+    periodSeconds: 15
+    failureThreshold: 4
+  service:
+    port: 8000
+
+litellm:
+  image: ghcr.io/berriai/litellm:v1.114.2
+  replicas: 2
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 60
+  service:
+    type: ClusterIP
+    port: 4000
+  masterKeySecretName: llm-gateway-keys
+  masterKeySecretKey: master_key
+  vllmApiKeySecretName: llm-gateway-keys
+  vllmApiKeySecretKey: api_key
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: "1500m"
+      memory: 2Gi
+      ephemeral-storage: 512Mi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  # Distributed rate-limit/concurrency state shared across LiteLLM replicas.
+  redis:
+    enabled: true
+    image: redis:8.6.10-alpine
+    exporterImage: oliver006/redis_exporter:v1.100.0
+    port: 6379
+    metricsPort: 9121
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+        ephemeral-storage: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+        ephemeral-storage: 256Mi
+  config:
+    modelName: lab-qwen-1.5b
+    rpm: 600
+    tpm: 0
+    maxParallelRequests: 24
+    requestTimeout: 120
+    dropParams: true
+    numRetries: 0
+    extraModels: []
+    fallbacks: []
+  # Optional durable Postgres (RDS/Aurora) for virtual tenant keys, $ budgets & spend audit.
+  postgres:
+    enabled: false
+    secretName: llm-postgres
+    secretKey: database_url
+  tracing:
+    enabled: true
+    otlpEndpoint: http://tempo.observability.svc.cluster.local:4318
+    # Keep true in prod so raw user prompts/responses are redacted from traces and logs.
+    turnOffMessageLogging: true
+
+pdb:
+  # Use maxUnavailable=1 when minReplicaCount<=1 so voluntary GPU node drains never deadlock.
+  maxUnavailable: 1
+
+keda:
+  enabled: false
+  minReplicaCount: 1
+  maxReplicaCount: 2
+  cooldownPeriod: 180
+  threshold: "4"
+  # Proactive scale-out before KV cache hits 100% / preemptions (sum across pods / 0.80).
+  kvCacheThreshold: "0.80"
+  prometheusAddress: http://prometheus.observability.svc.cluster.local:9090
+  metricName: vllm_num_requests_waiting
+
+networkPolicy:
+  enabled: true
+
+# Optional L7 session/prefix-aware router (fixes L4 ClusterIP pinning across 2+ vLLM pods).
+# mode: "kv-aware" (polls vLLM /metrics + hashes prompt prefix, llm-d EPP pattern) or "envoy" (RING_HASH).
+router:
+  enabled: false
+  mode: kv-aware
+  image: envoyproxy/envoy:v1.40.2
+  kvRouterImage: python:3.13-slim
+  replicas: 2
+  affinityHeader: x-session-id
+  streamIdleTimeout: 300s
+  requestTimeout: 300s
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 256Mi
+
+# Optional offline/batch inference Job template (runs at bounded concurrency without starving chat SLOs).
+batchJob:
+  enabled: false
+  name: llm-batch-worker
+  image: python:3.13-slim
+  concurrency: 4
+  maxTokens: 256
+  modelName: lab-qwen-1.5b
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+      ephemeral-storage: 256Mi
+
+# Optional Argo CD PostSync / Helm test Eval Gate Job (runs accuracy + JSON + latency SLO checks).
+evalGate:
+  enabled: false
+  image: python:3.13-slim
+  minPassRate: "0.80"
+  maxE2eSeconds: "15.0"
+
+# Optional lightweight PII / prompt-injection guardrail config in LiteLLM.
+guardrails:
+  enabled: false
+
+# Optional Gateway API Inference Extension (GAIE / llm-d EPP) resources (requires GAIE CRDs).
+gaie:
+  enabled: false
+  eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2
+  criticality: Critical
+
+# Optional Disaggregated Prefill/Decode (P/D) + LMCache CPU/NVMe KV offloading (requires 2+ GPU nodes).
+pdDisagg:
+  enabled: false
+  kvConnector: PyNcclConnector
+  kvPort: 14579
+  lmcacheCpuGb: 8
+
+downloadJob:
+  # Only applicable when model.cacheMode == "pvc".
+  enabled: false
+  image: python:3.13-slim
+  hfTokenSecretName: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+      ephemeral-storage: 5Gi

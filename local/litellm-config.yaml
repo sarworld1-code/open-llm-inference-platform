@@ -1,0 +1,24 @@
+model_list:
+  - model_name: local-qwen-7b
+    litellm_params:
+      model: openai/Qwen/Qwen2.5-7B-Instruct
+      api_base: http://mock-vllm:8000/v1
+      api_key: local-vllm-key
+      rpm: 1200
+      tpm: 250000
+      max_parallel_requests: 64
+      timeout: 120
+
+router_settings:
+  num_retries: 0
+  redis_host: redis
+  redis_port: 6379
+
+litellm_settings:
+  drop_params: true
+  callbacks:
+    - otel
+  turn_off_message_logging: true
+
+general_settings:
+  master_key: os.environ/GATEWAY_MASTER_KEY

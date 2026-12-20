@@ -1,0 +1,66 @@
+services:
+  mock-vllm:
+    image: python:3.13-slim
+    command: ["python", "/app/mock_vllm.py"]
+    environment:
+      MOCK_MODEL_ID: "Qwen/Qwen2.5-7B-Instruct"
+      MOCK_MAX_MODEL_LEN: "4096"
+      MOCK_MAX_CONCURRENT: "16"
+      MOCK_TP_SIZE: "4"
+    volumes:
+      - ./mock_vllm.py:/app/mock_vllm.py:ro
+    ports:
+      - "127.0.0.1:${LOCAL_VLLM_PORT:-18000}:8000"
+
+  redis:
+    image: redis:8.6.10-alpine
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.114.2
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:-sk-local-dev-key}"
+      OTEL_EXPORTER: "otlp_http"
+      OTEL_ENDPOINT: "http://tempo:4318/v1/traces"
+      OTEL_SERVICE_NAME: "litellm"
+    volumes:
+      - ./litellm-config.yaml:/app/config.yaml:ro
+    ports:
+      - "127.0.0.1:${LOCAL_GATEWAY_PORT:-4000}:4000"
+    depends_on:
+      - mock-vllm
+      - redis
+      - tempo
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${LOCAL_PROMETHEUS_PORT:-9090}:9090"
+
+  loki:
+    image: grafana/loki:3.7.11
+
+  tempo:
+    image: grafana/tempo:2.10.11
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml:ro
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_PASSWORD:-change-me-local}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ../charts/observability/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${LOCAL_GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - tempo

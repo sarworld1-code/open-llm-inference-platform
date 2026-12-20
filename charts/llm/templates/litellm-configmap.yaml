@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: litellm-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    model_list:
+      - model_name: {{ .Values.litellm.config.modelName }}
+        litellm_params:
+          model: openai/{{ .Values.model.id }}
+          {{- if .Values.router.enabled }}
+          api_base: http://inference-router.{{ .Values.namespace }}.svc:{{ .Values.vllm.service.port }}/v1
+          {{- else }}
+          api_base: http://{{ .Values.vllm.serviceName }}.{{ .Values.namespace }}.svc:{{ .Values.vllm.service.port }}/v1
+          {{- end }}
+          api_key: os.environ/VLLM_API_KEY
+          rpm: {{ .Values.litellm.config.rpm }}
+          {{- if .Values.litellm.config.tpm }}
+          tpm: {{ .Values.litellm.config.tpm }}
+          {{- end }}
+          max_parallel_requests: {{ .Values.litellm.config.maxParallelRequests }}
+          {{- if .Values.litellm.config.requestTimeout }}
+          timeout: {{ .Values.litellm.config.requestTimeout }}
+          {{- end }}
+      {{- with .Values.litellm.config.extraModels }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+    router_settings:
+      num_retries: {{ .Values.litellm.config.numRetries }}
+      {{- if .Values.litellm.redis.enabled }}
+      redis_host: os.environ/REDIS_HOST
+      redis_port: os.environ/REDIS_PORT
+      {{- end }}
+      {{- with .Values.litellm.config.fallbacks }}
+      fallbacks:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    litellm_settings:
+      drop_params: {{ .Values.litellm.config.dropParams | default true }}
+      {{- if or .Values.litellm.prometheusCallback .Values.litellm.tracing.enabled }}
+      callbacks:
+        {{- if .Values.litellm.prometheusCallback }}
+        - prometheus
+        {{- end }}
+        {{- if .Values.litellm.tracing.enabled }}
+        - otel
+        {{- end }}
+      {{- end }}
+      {{- if .Values.litellm.tracing.enabled }}
+      turn_off_message_logging: {{ .Values.litellm.tracing.turnOffMessageLogging }}
+      {{- end }}
+      {{- if .Values.guardrails.enabled }}
+      guardrails:
+        - guardrail_name: pii-and-prompt-safety
+          litellm_params:
+            guardrail: presidio
+            mode: pre_call
+            default_on: true
+      {{- end }}
+    general_settings:
+      master_key: os.environ/GATEWAY_MASTER_KEY
+      {{- if .Values.litellm.postgres.enabled }}
+      store_model_in_db: true
+      {{- end }}

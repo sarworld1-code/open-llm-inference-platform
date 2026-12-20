@@ -1,0 +1,15 @@
+{{- if eq .Values.model.cacheMode "pvc" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-cache
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: {{ .Values.model.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.model.cachePvcSize }}
+{{- end }}

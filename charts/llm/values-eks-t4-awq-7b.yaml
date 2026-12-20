@@ -1,0 +1,18 @@
+# Overlay for values-eks-g4dn.yaml: runs 7B W4A16 AWQ (~4.5 GB weights) on a single 16 GB T4.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-t4-awq-7b.yaml
+model:
+  id: Qwen/Qwen2.5-7B-Instruct-AWQ
+  s3Uri: ""
+
+vllm:
+  dtype: half
+  quantization: awq
+  maxModelLen: 4096
+  maxNumBatchedTokens: 1024
+  maxNumSeqs: 32
+  gpuMemoryUtilization: "0.88"
+
+litellm:
+  config:
+    modelName: lab-qwen-7b-awq
+    maxParallelRequests: 16

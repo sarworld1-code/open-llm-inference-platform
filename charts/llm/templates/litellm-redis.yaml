@@ -1,0 +1,109 @@
+{{- if .Values.litellm.redis.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm-redis
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: litellm-redis
+spec:
+  type: ClusterIP
+  selector:
+    app: litellm-redis
+  ports:
+    - name: redis
+      port: {{ .Values.litellm.redis.port }}
+      targetPort: redis
+    - name: metrics
+      port: {{ .Values.litellm.redis.metricsPort | default 9121 }}
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm-redis
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: litellm-redis
+spec:
+  replicas: 1
+  revisionHistoryLimit: 1
+  selector:
+    matchLabels:
+      app: litellm-redis
+  template:
+    metadata:
+      labels:
+        app: litellm-redis
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: redis
+          image: {{ .Values.litellm.redis.image }}
+          args:
+            - redis-server
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 192mb
+            - --maxmemory-policy
+            - allkeys-lru
+          ports:
+            - name: redis
+              containerPort: {{ .Values.litellm.redis.port }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.litellm.redis.resources | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: redis-exporter
+          image: {{ .Values.litellm.redis.exporterImage | default "oliver006/redis_exporter:v1.100.0" }}
+          env:
+            - name: REDIS_ADDR
+              value: "redis://127.0.0.1:{{ .Values.litellm.redis.port }}"
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.litellm.redis.metricsPort | default 9121 }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            periodSeconds: 10
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+{{- end }}

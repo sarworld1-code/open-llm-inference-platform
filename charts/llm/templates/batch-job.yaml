@@ -1,0 +1,84 @@
+{{- if .Values.batchJob.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Values.batchJob.name }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: llm-batch-worker
+spec:
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: llm-batch-worker
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: batch-worker
+          image: {{ .Values.batchJob.image }}
+          command: ["python3", "-c"]
+          args:
+            - |
+              import concurrent.futures, json, os, time, urllib.error, urllib.request
+              url = f"http://litellm.{os.environ['NS']}.svc.cluster.local:{os.environ['PORT']}/v1/chat/completions"
+              key = os.environ["GATEWAY_MASTER_KEY"]
+              model = os.environ["MODEL_NAME"]
+              max_tok = int(os.environ["MAX_TOKENS"])
+              conc = int(os.environ["CONCURRENCY"])
+              prompts = [f"Batch classification task #{i}: Classify risk as LOW or HIGH and give 1 reason." for i in range(40)]
+              def run_one(idx_p):
+                  idx, p = idx_p
+                  body = json.dumps({"model": model, "messages": [{"role": "user", "content": p}], "max_tokens": max_tok, "temperature": 0.0}).encode()
+                  for attempt in range(4):
+                      req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"}, method="POST")
+                      try:
+                          with urllib.request.urlopen(req, timeout=120) as r:
+                              return idx, r.status, json.loads(r.read()).get("usage", {})
+                      except urllib.error.HTTPError as e:
+                          if e.code in (429, 503) and attempt < 3:
+                              time.sleep(2 ** attempt)
+                              continue
+                          return idx, e.code, {}
+              with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
+                  res = list(pool.map(run_one, enumerate(prompts)))
+              ok = sum(1 for _, st, _ in res if st == 200)
+              print(f"BATCH_DONE ok={ok}/{len(res)}")
+              assert ok == len(res), f"Batch failed: {len(res)-ok} errors"
+          env:
+            - name: HOME
+              value: /tmp
+            - name: NS
+              value: {{ .Values.namespace | quote }}
+            - name: PORT
+              value: {{ .Values.litellm.service.port | quote }}
+            - name: MODEL_NAME
+              value: {{ .Values.batchJob.modelName | quote }}
+            - name: MAX_TOKENS
+              value: {{ .Values.batchJob.maxTokens | quote }}
+            - name: CONCURRENCY
+              value: {{ .Values.batchJob.concurrency | quote }}
+            - name: GATEWAY_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.masterKeySecretName }}
+                  key: {{ .Values.litellm.masterKeySecretKey }}
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.batchJob.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi
+{{- end }}

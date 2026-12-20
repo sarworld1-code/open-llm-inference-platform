@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (gitignored) or generate via: python cli.py eks-init
+aws_region        = "us-east-2"
+cluster_name       = "open-llm-prod"
+kubernetes_version = "1.37"
+azs                = ["us-east-2a", "us-east-2b", "us-east-2c"]
+
+# Tier 1 (Single GPU, ~$0.53/hr): ["g4dn.xlarge"]
+# Tier 2 (Multi-GPU TP=4, ~$3.91/hr): ["g4dn.12xlarge"] or ["g6.12xlarge"]
+gpu_instance_types    = ["g4dn.xlarge"]
+gpu_availability_zone = ""
+gpu_desired_size      = 1
+gpu_max_size          = 2
+gpu_capacity_type     = "ON_DEMAND"
+
+# Enterprise default: strictly private EKS API (false) + zero-SSH SSM bastion (true).
+endpoint_public_access = false
+enable_bastion         = true

@@ -1,0 +1,247 @@
+name: AWS EKS Terraform (OIDC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Lifecycle action to execute"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      gpu_instance_type:
+        description: "GPU EC2 instance type (Tier 1: g4dn.xlarge, Tier 2: g4dn.12xlarge or g6.12xlarge)"
+        required: true
+        default: "g4dn.xlarge"
+        type: choice
+        options:
+          - g4dn.xlarge
+          - g4dn.12xlarge
+          - g6.12xlarge
+      gpu_availability_zone:
+        description: "Optional AZ pin (e.g. us-east-2b) or leave empty for all AZs"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: aws-eks-prod
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: aws-prod
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      CLUSTER_NAME: ${{ vars.CLUSTER_NAME || 'open-llm-prod' }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      TF_VAR_aws_region: ${{ vars.AWS_REGION || 'us-east-2' }}
+      TF_VAR_cluster_name: ${{ vars.CLUSTER_NAME || 'open-llm-prod' }}
+      TF_VAR_gpu_availability_zone: ${{ inputs.gpu_availability_zone }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+
+      - name: Configure S3 remote state backend
+        working-directory: infra/aws
+        run: |
+          if [ -z "${TF_STATE_BUCKET}" ]; then
+            echo "::error::Repository variable TF_STATE_BUCKET is not set. Run infra/aws/bootstrap and follow docs/AWS_BOOTSTRAP.md Step 3."
+            exit 1
+          fi
+          cat > backend.tf <<EOF
+          terraform {
+            backend "s3" {
+              bucket       = "${TF_STATE_BUCKET}"
+              key          = "eks/terraform.tfstate"
+              region       = "${AWS_REGION}"
+              encrypt      = true
+              use_lockfile = true
+            }
+          }
+          EOF
+
+      - name: Terraform Init
+        working-directory: infra/aws
+        run: terraform init -input=false
+
+      - name: Terraform Plan
+        if: inputs.action == 'plan'
+        working-directory: infra/aws
+        run: |
+          GPU_JSON="[\"${{ inputs.gpu_instance_type }}\"]"
+          terraform plan -input=false -var="gpu_instance_types=${GPU_JSON}"
+
+      - name: Cleanup cluster workloads before destroy
+        if: inputs.action == 'destroy'
+        working-directory: infra/aws
+        run: |
+          BASTION_ID=$(terraform output -raw bastion_instance_id 2>/dev/null || true)
+          if [ -z "${BASTION_ID}" ] || [ "${BASTION_ID}" = "null" ]; then
+            echo "No bastion instance found in state; proceeding directly to terraform destroy."
+            exit 0
+          fi
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${BASTION_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "$(jq -nc --arg c "${CLUSTER_NAME}" --arg r "${AWS_REGION}" '{commands:[
+              "export KUBECONFIG=/root/.kube/config",
+              ("aws eks update-kubeconfig --name " + $c + " --region " + $r + " >/dev/null 2>&1 || true"),
+              "kubectl delete -f /tmp/gitops/ --ignore-not-found=true >/dev/null 2>&1 || true",
+              "kubectl delete namespace llm observability --ignore-not-found=true --timeout=120s >/dev/null 2>&1 || true"
+            ]}')" \
+            --query "Command.CommandId" \
+            --output text 2>/dev/null || true)
+          if [ -n "${CMD_ID}" ]; then
+            for _ in $(seq 1 36); do
+              STATUS=$(aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "${CMD_ID}" --instance-id "${BASTION_ID}" --query "Status" --output text 2>/dev/null || echo "Pending")
+              case "${STATUS}" in
+                Success|Failed|Cancelled|TimedOut) echo "Pre-destroy cleanup status: ${STATUS}"; break ;;
+              esac
+              sleep 5
+            done
+          fi
+
+      - name: Terraform Destroy
+        if: inputs.action == 'destroy'
+        working-directory: infra/aws
+        run: |
+          GPU_JSON="[\"${{ inputs.gpu_instance_type }}\"]"
+          terraform destroy -auto-approve -input=false -var="gpu_instance_types=${GPU_JSON}"
+
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        id: tf_apply
+        working-directory: infra/aws
+        run: |
+          GPU_JSON="[\"${{ inputs.gpu_instance_type }}\"]"
+          terraform apply -auto-approve -input=false -var="gpu_instance_types=${GPU_JSON}"
+          echo "bastion_id=$(terraform output -raw bastion_instance_id)" >> "$GITHUB_OUTPUT"
+          echo "models_bucket=$(terraform output -raw models_bucket_name)" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap Argo CD, secrets, and Sync Waves via SSM bastion
+        if: inputs.action == 'apply'
+        env:
+          BASTION_ID: ${{ steps.tf_apply.outputs.bastion_id }}
+          MODELS_BUCKET: ${{ steps.tf_apply.outputs.models_bucket }}
+          GATEWAY_API_KEY: ${{ secrets.GATEWAY_API_KEY }}
+          ARGOCD_REPO_TOKEN: ${{ secrets.ARGOCD_REPO_TOKEN }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+          TARGET_REV: ${{ github.ref_name }}
+          GPU_TYPE: ${{ inputs.gpu_instance_type }}
+        run: |
+          set -euo pipefail
+          case "${GPU_TYPE}" in
+            g4dn.xlarge)   VALUES_FILE="values-eks-single-gpu.yaml" ;;
+            g4dn.12xlarge) VALUES_FILE="values-eks-multi-gpu.yaml" ;;
+            g6.12xlarge)   VALUES_FILE="values-eks-multi-gpu-l4.yaml" ;;
+            *) echo "::error::Unsupported gpu_instance_type: ${GPU_TYPE}"; exit 1 ;;
+          esac
+          MASTER_KEY="${GATEWAY_API_KEY:-sk-local-dev-key}"
+
+          mkdir -p /tmp/gitops-rendered
+          for f in gitops/argocd/*.yaml; do
+            sed \
+              -e "s|__REPO_URL__|${REPO_URL}|g" \
+              -e "s|__TARGET_REVISION__|${TARGET_REV}|g" \
+              -e "s|__HELM_VALUES_FILE__|${VALUES_FILE}|g" \
+              "${f}" > "/tmp/gitops-rendered/$(basename "${f}")"
+          done
+          aws s3 cp /tmp/gitops-rendered/ "s3://${MODELS_BUCKET}/tools/gitops/" --recursive --region "${AWS_REGION}"
+
+          echo "Waiting for SSM bastion ${BASTION_ID} to report Online..."
+          ONLINE=0
+          for _ in $(seq 1 48); do
+            PING=$(aws ssm describe-instance-information --region "${AWS_REGION}" --filters "Key=InstanceIds,Values=${BASTION_ID}" --query "InstanceInformationList[0].PingStatus" --output text 2>/dev/null || echo "")
+            if [ "${PING}" = "Online" ]; then
+              ONLINE=1
+              echo "SSM bastion ${BASTION_ID} is Online."
+              break
+            fi
+            sleep 5
+          done
+          if [ "${ONLINE}" -ne 1 ]; then
+            echo "::error::Timed out waiting for SSM bastion ${BASTION_ID}."
+            exit 1
+          fi
+
+          PARAMS=$(jq -nc \
+            --arg cluster "${CLUSTER_NAME}" \
+            --arg region "${AWS_REGION}" \
+            --arg bucket "${MODELS_BUCKET}" \
+            --arg key "${MASTER_KEY}" \
+            --arg repo_url "${REPO_URL}" \
+            --arg repo_token "${ARGOCD_REPO_TOKEN:-}" \
+            '{commands: ([
+              "set -euo pipefail",
+              "if [ ! -x /usr/local/bin/kubectl ]; then VER=$(curl -fsSL https://dl.k8s.io/release/stable.txt); curl -fsSL https://dl.k8s.io/release/${VER}/bin/linux/amd64/kubectl -o /usr/local/bin/kubectl; chmod +x /usr/local/bin/kubectl; fi",
+              "export KUBECONFIG=/root/.kube/config",
+              ("aws eks update-kubeconfig --name " + $cluster + " --region " + $region),
+              "mkdir -p /etc/skel/.kube && cp /root/.kube/config /etc/skel/.kube/config && chmod 644 /etc/skel/.kube/config && if id ssm-user >/dev/null 2>&1; then mkdir -p /home/ssm-user/.kube && cp /root/.kube/config /home/ssm-user/.kube/config && chown -R ssm-user:ssm-user /home/ssm-user/.kube && chmod 600 /home/ssm-user/.kube/config; fi",
+              "kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -",
+              "kubectl apply --server-side --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml",
+              "kubectl -n argocd rollout status deployment/argocd-server --timeout=300s"
+            ] + (if ($repo_token | length) > 0 then [
+              ("kubectl -n argocd create secret generic repo-open-llm --from-literal=type=git --from-literal=url=" + ($repo_url | @sh) + " --from-literal=username=git --from-literal=password=" + ($repo_token | @sh) + " --dry-run=client -o yaml | kubectl apply -f -"),
+              "kubectl -n argocd label secret repo-open-llm argocd.argoproj.io/secret-type=repository --overwrite"
+            ] else [] end) + [
+              "kubectl create namespace llm --dry-run=client -o yaml | kubectl apply -f -",
+              ("kubectl -n llm create secret generic llm-gateway-keys --from-literal=master_key=" + ($key | @sh) + " --from-literal=api_key=vllm-internal-key --dry-run=client -o yaml | kubectl apply -f -"),
+              "kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f -",
+              ("kubectl -n observability create secret generic litellm-scrape-auth --from-literal=litellm_key=" + ($key | @sh) + " --dry-run=client -o yaml | kubectl apply -f -"),
+              "rm -rf /tmp/gitops && mkdir -p /tmp/gitops",
+              ("aws s3 cp s3://" + $bucket + "/tools/gitops/ /tmp/gitops/ --recursive --region " + $region),
+              "kubectl apply -f /tmp/gitops/"
+            ])}')
+
+          CMD_ID=$(aws ssm send-command \
+            --region "${AWS_REGION}" \
+            --instance-ids "${BASTION_ID}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "${PARAMS}" \
+            --query "Command.CommandId" \
+            --output text)
+          echo "SSM bootstrap command ID: ${CMD_ID}"
+
+          for _ in $(seq 1 120); do
+            RESP=$(aws ssm get-command-invocation --region "${AWS_REGION}" --command-id "${CMD_ID}" --instance-id "${BASTION_ID}" --output json 2>/dev/null || echo "{}")
+            STATUS=$(echo "${RESP}" | jq -r '.Status // "Pending"')
+            case "${STATUS}" in
+              Success)
+                echo "${RESP}" | jq -r '.StandardOutputContent // ""'
+                echo "Private EKS + Argo CD GitOps bootstrap succeeded!"
+                exit 0
+                ;;
+              Failed|Cancelled|TimedOut)
+                echo "${RESP}" | jq -r '.StandardOutputContent // ""'
+                echo "${RESP}" | jq -r '.StandardErrorContent // ""' >&2
+                echo "::error::SSM bootstrap command failed with status: ${STATUS}"
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          echo "::error::Timed out waiting for SSM bootstrap command ${CMD_ID}."
+          exit 1

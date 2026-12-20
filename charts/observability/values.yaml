@@ -1,0 +1,116 @@
+namespace: observability
+llmNamespace: llm
+clusterName: open-llm-prod
+env: prod
+
+prometheus:
+  image: quay.io/prometheus/prometheus:v3.17.0
+  retention: 6h
+  scrapeInterval: 15s
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+      ephemeral-storage: 1Gi
+
+grafana:
+  image: docker.io/grafana/grafana:13.4.0
+  adminUser: admin
+  # Override via Helm --set or existingSecret in production.
+  adminPassword: change-me-local
+  # Set to an ExternalSecret-backed Kubernetes Secret name in always-on prod (overrides adminPassword).
+  existingSecret: ""
+  existingSecretPasswordKey: admin_password
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+
+litellmScrapeAuth:
+  enabled: true
+  useExternalSecret: false
+  clusterSecretStore: aws-secrets-manager
+  remoteSecretName: open-llm-prod-llm-keys
+  remoteProperty: master_key
+
+exporters:
+  dcgm:
+    enabled: true
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.10.0
+  nodeExporter:
+    enabled: true
+    image: quay.io/prometheus/node-exporter:v1.13.1
+  kubeStateMetrics:
+    enabled: true
+    image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0
+
+loki:
+  enabled: true
+  image: docker.io/grafana/loki:3.7.11
+  retention: 6h
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+
+promtail:
+  enabled: true
+  image: docker.io/grafana/promtail:3.6.11
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+      ephemeral-storage: 32Mi
+    limits:
+      cpu: 150m
+      memory: 192Mi
+      ephemeral-storage: 128Mi
+
+tempo:
+  enabled: true
+  image: docker.io/grafana/tempo:2.10.11
+  retention: 6h
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+      ephemeral-storage: 64Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+
+alertmanager:
+  enabled: true
+  image: quay.io/prometheus/alertmanager:v0.35.1
+  # Optional webhook URL (Slack, PagerDuty bridge, Opsgenie, etc.). Leave empty for in-cluster Alertmanager + Grafana Alerting UI.
+  webhookUrl: ""
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+      ephemeral-storage: 32Mi
+    limits:
+      cpu: 150m
+      memory: 192Mi
+      ephemeral-storage: 128Mi
+
+# Automated GPU node healer (cordons & drains GPU nodes on DCGM Xid/ECC faults or EC2 Spot 2-min notice).
+gpuHealer:
+  enabled: true
+  image: python:3.13-slim
+  prometheusUrl: http://prometheus.observability.svc.cluster.local:9090

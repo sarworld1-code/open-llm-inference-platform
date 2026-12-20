@@ -1,0 +1,139 @@
+# Production Multi-GPU EKS profile (1x g4dn.12xlarge: 4x NVIDIA T4 16GB Turing SM 7.5, 48 vCPU, 192 GB RAM).
+# Exercises TP=4 tensor parallelism over NCCL + mp with FP16, chunked prefill, prefix caching, and L7 kv-aware routing.
+namespace: llm
+
+model:
+  id: Qwen/Qwen2.5-7B-Instruct
+  cacheMode: emptyDir
+  emptyDirSizeLimit: 40Gi
+  storageClass: gp3
+  # Populate via scripts/mirror_llm_model_to_s3.ps1 for fast VPC-endpoint cold starts.
+  s3Uri: ""
+
+vllm:
+  serviceName: vllm-api
+  serviceAccountName: vllm
+  enableServiceLinks: false
+  replicas: 1
+  dtype: half
+  quantization: ""
+  tensorParallelSize: 4
+  pipelineParallelSize: 1
+  enableExpertParallel: false
+  distributedExecutorBackend: mp
+  maxModelLen: 8192
+  enableChunkedPrefill: true
+  maxNumBatchedTokens: 2048
+  enablePrefixCaching: true
+  disableLogRequests: true
+  maxNumSeqs: 96
+  gpuMemoryUtilization: "0.85"
+  enforceEager: false
+  shmSizeLimit: 32Gi
+  extraArgs: []
+  extraEnv:
+    - name: TORCH_COMPILE_DISABLE
+      value: "1"
+  terminationGracePeriodSeconds: 90
+  preStopSleepSeconds: 15
+  nccl:
+    debug: WARN
+    ibDisable: false
+    efaEnabled: false
+  nodeSelector:
+    workload: gpu
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
+  resources:
+    requests:
+      cpu: "8"
+      memory: 24Gi
+      ephemeral-storage: 10Gi
+      nvidia.com/gpu: 4
+    limits:
+      cpu: "32"
+      memory: 64Gi
+      ephemeral-storage: 40Gi
+      nvidia.com/gpu: 4
+
+litellm:
+  image: ghcr.io/berriai/litellm:v1.114.2
+  replicas: 2
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 60
+  service:
+    type: ClusterIP
+    port: 4000
+  masterKeySecretName: llm-gateway-keys
+  masterKeySecretKey: master_key
+  vllmApiKeySecretName: llm-gateway-keys
+  vllmApiKeySecretKey: api_key
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+      ephemeral-storage: 128Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+      ephemeral-storage: 512Mi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  redis:
+    enabled: true
+  config:
+    modelName: prod-qwen-7b-t4
+    rpm: 1200
+    tpm: 250000
+    maxParallelRequests: 96
+    requestTimeout: 180
+    dropParams: true
+    numRetries: 0
+    extraModels: []
+    fallbacks: []
+  postgres:
+    enabled: false
+    secretName: llm-postgres
+    secretKey: database_url
+  tracing:
+    enabled: true
+    otlpEndpoint: http://tempo.observability.svc.cluster.local:4318
+    turnOffMessageLogging: true
+
+pdb:
+  maxUnavailable: 1
+
+keda:
+  # Single 48-vCPU g6.12xlarge fits inside 64-vCPU On-Demand quota; keep KEDA off for 1-node TP=4 drills.
+  enabled: false
+  minReplicaCount: 1
+  maxReplicaCount: 1
+  cooldownPeriod: 300
+  threshold: "8"
+  kvCacheThreshold: "0.80"
+  prometheusAddress: http://prometheus.observability.svc.cluster.local:9090
+  metricName: vllm_num_requests_waiting
+
+networkPolicy:
+  enabled: true
+
+router:
+  enabled: true
+  mode: kv-aware
+  replicas: 1
+  affinityHeader: x-session-id
+
+evalGate:
+  enabled: true
+
+downloadJob:
+  enabled: false

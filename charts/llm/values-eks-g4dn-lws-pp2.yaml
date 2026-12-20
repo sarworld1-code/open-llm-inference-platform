@@ -1,0 +1,14 @@
+# Overlay for values-eks-g4dn.yaml: smallest multi-node Pipeline Parallelism (PP=2, TP=1)
+# via LeaderWorkerSet across 2x g4dn.xlarge ($1.05/hr total). Requires LWS CRD installed.
+# Usage: helm template llm charts/llm -f charts/llm/values-eks-g4dn.yaml -f charts/llm/values-eks-g4dn-lws-pp2.yaml
+vllm:
+  replicas: 1
+  tensorParallelSize: 1
+  pipelineParallelSize: 2
+  distributedExecutorBackend: ray
+  lws:
+    enabled: true
+    efaDevicesPerNode: 0
+
+keda:
+  enabled: false

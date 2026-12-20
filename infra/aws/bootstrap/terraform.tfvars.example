@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and run: terraform init && terraform apply
+aws_region     = "us-east-2"
+project_prefix = "open-llm-prod"
+github_repo    = "YOUR_GITHUB_USER/open-llm-inference-platform"
+
+# Set false if your AWS account already has a GitHub OIDC provider.
+create_oidc_provider = true
+
+# Optional: receive an email alert at 80% of your monthly budget.
+monthly_budget_usd = 50
+budget_alert_email = ""

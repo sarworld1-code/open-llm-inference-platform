@@ -1,0 +1,351 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: prometheus
+    app.kubernetes.io/part-of: ai-platform
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: {{ .Values.prometheus.scrapeInterval }}
+      evaluation_interval: {{ .Values.prometheus.scrapeInterval }}
+      external_labels:
+        cluster: {{ .Values.clusterName }}
+        env: {{ .Values.env }}
+    {{- if .Values.alertmanager.enabled }}
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ["alertmanager.{{ .Values.namespace }}.svc.cluster.local:9093"]
+    {{- end }}
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      # Pod-level discovery for vLLM so EVERY GPU replica is scraped individually (not 1 random pod behind Service VIP).
+      - job_name: vllm
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.llmNamespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: vllm
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          - source_labels: [__meta_kubernetes_pod_ready]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:8000
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+          - target_label: service
+            replacement: vllm
+      # Pod-level discovery for LiteLLM so EVERY HPA replica (2..6) is scraped individually.
+      - job_name: litellm
+        metrics_path: /metrics/
+        {{- if .Values.litellmScrapeAuth.enabled }}
+        authorization:
+          type: Bearer
+          credentials_file: /etc/prometheus/secrets/litellm_key
+        {{- end }}
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.llmNamespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: litellm
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          - source_labels: [__meta_kubernetes_pod_ready]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:4000
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+          - target_label: service
+            replacement: litellm
+      - job_name: litellm-redis
+        metrics_path: /metrics
+        static_configs:
+          - targets: ["litellm-redis.{{ .Values.llmNamespace }}.svc.cluster.local:9121"]
+            labels:
+              service: litellm-redis
+      - job_name: dcgm-exporter
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.namespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: dcgm-exporter
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:9400
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      - job_name: node-exporter
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.namespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: node-exporter
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:9100
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      - job_name: kube-state-metrics
+        static_configs:
+          - targets: ["kube-state-metrics.{{ .Values.namespace }}.svc.cluster.local:8080"]
+      {{- if .Values.loki.enabled }}
+      - job_name: loki
+        static_configs:
+          - targets: ["loki.{{ .Values.namespace }}.svc.cluster.local:3100"]
+      {{- end }}
+      {{- if and .Values.loki.enabled .Values.promtail.enabled }}
+      - job_name: promtail
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.namespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: promtail
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:9080
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+      {{- end }}
+      {{- if .Values.tempo.enabled }}
+      - job_name: tempo
+        static_configs:
+          - targets: ["tempo.{{ .Values.namespace }}.svc.cluster.local:3200"]
+      {{- end }}
+      {{- if .Values.alertmanager.enabled }}
+      - job_name: alertmanager
+        static_configs:
+          - targets: ["alertmanager.{{ .Values.namespace }}.svc.cluster.local:9093"]
+      {{- end }}
+      # Autoscaling & GitOps control plane metrics
+      - job_name: keda
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["keda"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: keda-operator
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:8080
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+      - job_name: cluster-autoscaler
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["kube-system"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            action: keep
+            regex: aws-cluster-autoscaler
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:8085
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+      - job_name: argocd
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["argocd"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: metrics
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+            target_label: component
+      - job_name: kubernetes-cadvisor
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+  rules.yml: |
+    groups:
+      - name: llm-sli
+        interval: 15s
+        rules:
+          - record: vllm:up
+            expr: max(up{job="vllm"})
+          - record: litellm:up
+            expr: max(up{job="litellm"})
+          - record: vllm:ttft_seconds:p95
+            expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[2m])))
+          - record: vllm:tpot_seconds:p95
+            expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_per_output_token_seconds_bucket[2m])))
+          - record: vllm:generation_tokens_per_second
+            expr: sum(rate(vllm:generation_tokens_total[1m]))
+          - record: vllm:prompt_tokens_per_second
+            expr: sum(rate(vllm:prompt_tokens_total[1m]))
+      - name: llm-alerts
+        rules:
+          - alert: VllmTargetDown
+            expr: absent(up{job="vllm"}) or max(up{job="vllm"}) == 0
+            for: 2m
+            labels:
+              severity: page
+            annotations:
+              summary: "vLLM Prometheus target is down"
+              description: "No healthy vLLM pod scraped - check llm/vllm pods and NetworkPolicy"
+          - alert: LitellmTargetDown
+            expr: absent(up{job="litellm"}) or max(up{job="litellm"}) == 0
+            for: 5m
+            labels:
+              severity: ticket
+            annotations:
+              summary: "LiteLLM Prometheus target is down"
+          - alert: VllmKvCacheHigh
+            expr: max(vllm:gpu_cache_usage_perc) > 0.90
+            for: 2m
+            labels:
+              severity: page
+            annotations:
+              summary: "vLLM GPU KV cache usage above 90%"
+              description: "Requests risk preemption or queueing - check concurrency, max_model_len, or scale replicas"
+          - alert: VllmQueueBacklog
+            expr: sum(vllm:num_requests_waiting) > 8
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "vLLM waiting queue > 8 requests"
+              description: "Requests are queueing on CPU before prefill - check GPU saturation or gateway limits"
+          - alert: VllmPreemptionsActive
+            expr: increase(vllm:num_preemptions_total[5m]) > 0
+            for: 1m
+            labels:
+              severity: warning
+            annotations:
+              summary: "vLLM KV cache preemptions occurring"
+              description: "Active KV blocks are being evicted/swapped - expect ITL spikes"
+          - alert: LitellmRedisDown
+            expr: absent(redis_up{job="litellm-redis"}) or redis_up{job="litellm-redis"} == 0
+            for: 1m
+            labels:
+              severity: page
+            annotations:
+              summary: "LiteLLM Redis rate-limit store is down"
+              description: "Distributed concurrency/RPM counters across LiteLLM replicas are impaired"
+          - alert: LitellmRedisMemoryHigh
+            expr: (redis_memory_used_bytes{job="litellm-redis"} / clamp_min(redis_memory_max_bytes{job="litellm-redis"}, 1)) > 0.85
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "LiteLLM Redis memory usage above 85%"
+              description: "Rate-limit keys risk eviction - check maxmemory and connected clients"
+      - name: platform-health-alerts
+        rules:
+          - alert: LokiDown
+            expr: absent(up{job="loki"}) or max(up{job="loki"}) == 0
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Loki log aggregator is down"
+          - alert: TempoDown
+            expr: absent(up{job="tempo"}) or max(up{job="tempo"}) == 0
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Tempo trace backend is down"
+          - alert: KedaDown
+            expr: absent(up{job="keda"}) or max(up{job="keda"}) == 0
+            for: 3m
+            labels:
+              severity: page
+            annotations:
+              summary: "KEDA operator is down - GPU autoscaling is paused"
+          - alert: ClusterAutoscalerDown
+            expr: absent(up{job="cluster-autoscaler"}) or max(up{job="cluster-autoscaler"}) == 0
+            for: 3m
+            labels:
+              severity: page
+            annotations:
+              summary: "Cluster Autoscaler is down - EC2 GPU scale-out is paused"
+          - alert: PodCrashLooping
+            expr: increase(kube_pod_container_status_restarts_total[15m]) >= 3
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'Pod {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.pod {{ "}}" }} restarted >=3 times in 15m'
+          - alert: GpuXidError
+            expr: increase(DCGM_FI_DEV_XID_ERRORS[5m]) > 0
+            for: 0m
+            labels:
+              severity: page
+            annotations:
+              summary: 'NVIDIA Xid hardware/driver error on {{ "{{" }} $labels.node {{ "}}" }}'
+              description: "DCGM detected GPU Xid errors - inspect dmesg and cordon/drain affected GPU node"
+          - alert: GpuThermalThrottling
+            expr: DCGM_FI_DEV_GPU_TEMP > 85
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: 'GPU temperature > 85C on {{ "{{" }} $labels.node {{ "}}" }}'
+              description: "Thermal throttling likely degrading decode ITL"
+          - alert: GpuEccDoubleBitError
+            expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m]) > 0
+            for: 0m
+            labels:
+              severity: page
+            annotations:
+              summary: 'Uncorrectable GPU ECC double-bit error on {{ "{{" }} $labels.node {{ "}}" }}'
+              description: "Hardware memory fault - drain and replace GPU instance immediately"

@@ -1,0 +1,198 @@
+{{- if .Values.pdDisagg.enabled }}
+{{- /*
+Disaggregated Prefill / Decode (P/D) + LMCache Tiered CPU/NVMe KV Offloading.
+Splits compute-bound Prefill (kv_producer) from bandwidth-bound Decode (kv_consumer)
+across 2 GPU nodes so long-prompt prefill storms never stall active decode ITL.
+*/ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-prefill
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+    pd.role: prefill
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm
+      pd.role: prefill
+  template:
+    metadata:
+      labels:
+        app: vllm
+        pd.role: prefill
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.vllm.serviceAccountName }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      nodeSelector:
+        {{- toYaml .Values.vllm.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml .Values.vllm.tolerations | nindent 8 }}
+      containers:
+        - name: vllm-prefill
+          image: {{ .Values.vllm.image }}
+          args:
+            - --model
+            - {{ .Values.model.id | quote }}
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --dtype
+            - {{ .Values.vllm.dtype | quote }}
+            - --max-model-len
+            - {{ .Values.vllm.maxModelLen | quote }}
+            - --gpu-memory-utilization
+            - {{ .Values.vllm.gpuMemoryUtilization | quote }}
+            - --enable-prefix-caching
+            {{- if .Values.vllm.disableLogRequests }}
+            - --no-enable-log-requests
+            {{- end }}
+            - --kv-transfer-config
+            - '{"kv_connector":"{{ .Values.pdDisagg.kvConnector | default "PyNcclConnector" }}","kv_role":"kv_producer","kv_rank":0,"kv_parallel_size":2,"kv_port":{{ .Values.pdDisagg.kvPort | default 14579 }}}'
+          env:
+            - name: HOME
+              value: /tmp
+            - name: HF_HOME
+              value: /model-cache
+            - name: LMCACHE_USE_EXPERIMENTAL
+              value: "True"
+            - name: LMCACHE_LOCAL_CPU
+              value: "True"
+            - name: LMCACHE_MAX_LOCAL_CPU_SIZE
+              value: {{ .Values.pdDisagg.lmcacheCpuGb | default 8 | quote }}
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.vllmApiKeySecretName }}
+                  key: {{ .Values.litellm.vllmApiKeySecretKey }}
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.vllm.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /model-cache
+            - name: shm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.model.emptyDirSizeLimit }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.vllm.shmSizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm-decode
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+    pd.role: decode
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm
+      pd.role: decode
+  template:
+    metadata:
+      labels:
+        app: vllm
+        pd.role: decode
+        {{- include "llm.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Values.vllm.serviceAccountName }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        {{- include "llm.podSecurityContext" . | nindent 8 }}
+      nodeSelector:
+        {{- toYaml .Values.vllm.nodeSelector | nindent 8 }}
+      tolerations:
+        {{- toYaml .Values.vllm.tolerations | nindent 8 }}
+      containers:
+        - name: vllm-decode
+          image: {{ .Values.vllm.image }}
+          args:
+            - --model
+            - {{ .Values.model.id | quote }}
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --dtype
+            - {{ .Values.vllm.dtype | quote }}
+            - --max-model-len
+            - {{ .Values.vllm.maxModelLen | quote }}
+            - --gpu-memory-utilization
+            - {{ .Values.vllm.gpuMemoryUtilization | quote }}
+            - --enable-prefix-caching
+            {{- if .Values.vllm.disableLogRequests }}
+            - --no-enable-log-requests
+            {{- end }}
+            - --kv-transfer-config
+            - '{"kv_connector":"{{ .Values.pdDisagg.kvConnector | default "PyNcclConnector" }}","kv_role":"kv_consumer","kv_rank":1,"kv_parallel_size":2,"kv_port":{{ .Values.pdDisagg.kvPort | default 14579 }}}'
+          env:
+            - name: HOME
+              value: /tmp
+            - name: HF_HOME
+              value: /model-cache
+            - name: LMCACHE_USE_EXPERIMENTAL
+              value: "True"
+            - name: LMCACHE_LOCAL_CPU
+              value: "True"
+            - name: LMCACHE_MAX_LOCAL_CPU_SIZE
+              value: {{ .Values.pdDisagg.lmcacheCpuGb | default 8 | quote }}
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.litellm.vllmApiKeySecretName }}
+                  key: {{ .Values.litellm.vllmApiKeySecretKey }}
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.vllm.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /model-cache
+            - name: shm
+              mountPath: /dev/shm
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.model.emptyDirSizeLimit }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.vllm.shmSizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+{{- end }}

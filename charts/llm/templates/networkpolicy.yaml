@@ -1,0 +1,86 @@
+{{- if .Values.networkPolicy.enabled }}
+# Zero-trust ingress for llm namespace:
+# - vllm-api:8000 accepts traffic ONLY from litellm pods and observability/prometheus.
+# - litellm-redis:6379 accepts traffic ONLY from litellm pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vllm-ingress-only-litellm-and-obs
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: vllm
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: litellm
+        {{- if .Values.router.enabled }}
+        - podSelector:
+            matchLabels:
+              app: inference-router
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - port: {{ .Values.vllm.service.port }}
+          protocol: TCP
+{{- if .Values.router.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference-router-ingress-only-litellm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: inference-router
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: litellm
+      ports:
+        - port: {{ .Values.vllm.service.port }}
+          protocol: TCP
+{{- end }}
+{{- if .Values.litellm.redis.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: litellm-redis-ingress-only-litellm
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: litellm-redis
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: litellm
+      ports:
+        - port: {{ .Values.litellm.redis.port }}
+          protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+      ports:
+        - port: {{ .Values.litellm.redis.metricsPort | default 9121 }}
+          protocol: TCP
+{{- end }}
+{{- end }}
