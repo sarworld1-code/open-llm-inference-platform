@@ -89,6 +89,52 @@ data:
           - targets: ["litellm-redis.{{ .Values.llmNamespace }}.svc.cluster.local:9121"]
             labels:
               service: litellm-redis
+      - job_name: inference-router
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.llmNamespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: inference-router
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          - source_labels: [__meta_kubernetes_pod_ready]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:8000
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - target_label: service
+            replacement: inference-router
+      - job_name: llm-d-epp
+        metrics_path: /metrics
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Values.llmNamespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: vllm-epp
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          - source_labels: [__meta_kubernetes_pod_ready]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: ${1}:9090
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+          - target_label: service
+            replacement: llm-d-epp
       - job_name: dcgm-exporter
         kubernetes_sd_configs:
           - role: pod

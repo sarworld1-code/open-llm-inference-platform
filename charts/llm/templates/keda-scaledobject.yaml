@@ -27,8 +27,8 @@ spec:
     - type: prometheus
       metadata:
         serverAddress: {{ .Values.keda.prometheusAddress | quote }}
-        metricName: vllm_gpu_cache_usage_perc
+        metricName: vllm_kv_cache_usage_perc
         threshold: {{ .Values.keda.kvCacheThreshold | quote }}
-        query: sum(vllm:gpu_cache_usage_perc) OR sum(vllm_gpu_cache_usage_perc) OR vector(0)
+        query: avg(vllm:kv_cache_usage_perc) OR avg(vllm:gpu_cache_usage_perc) OR avg(vllm_gpu_cache_usage_perc) OR vector(0)
     {{- end }}
 {{- end }}

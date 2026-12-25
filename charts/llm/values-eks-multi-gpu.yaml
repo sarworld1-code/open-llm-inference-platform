@@ -7,7 +7,7 @@ model:
   cacheMode: emptyDir
   emptyDirSizeLimit: 40Gi
   storageClass: gp3
-  # Populate via scripts/mirror_llm_model_to_s3.ps1 for fast VPC-endpoint cold starts.
+  # Optional private S3 prefix (aws s3 sync <local-hf-dir> s3://<artifacts-bucket>/models/Qwen--Qwen2.5-7B-Instruct/) for fast VPC-endpoint cold starts.
   s3Uri: ""
 
 vllm:
@@ -31,6 +31,7 @@ vllm:
   enforceEager: false
   shmSizeLimit: 32Gi
   extraArgs: []
+  # Disable torch.compile during ephemeral benchmark/autoscale runs to save ~2-3 min cold-start compile overhead (see docs/adr/0003-parallelism-and-kv-sizing.md).
   extraEnv:
     - name: TORCH_COMPILE_DISABLE
       value: "1"
@@ -113,7 +114,7 @@ pdb:
   maxUnavailable: 1
 
 keda:
-  # Single 48-vCPU g6.12xlarge fits inside 64-vCPU On-Demand quota; keep KEDA off for 1-node TP=4 drills.
+  # Single 48-vCPU g4dn.12xlarge fits inside 64-vCPU On-Demand quota; keep KEDA off for 1-node TP=4 drills.
   enabled: false
   minReplicaCount: 1
   maxReplicaCount: 1

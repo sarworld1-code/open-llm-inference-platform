@@ -177,7 +177,7 @@ keda:
   maxReplicaCount: 2
   cooldownPeriod: 180
   threshold: "4"
-  # Proactive scale-out before KV cache hits 100% / preemptions (sum across pods / 0.80).
+  # Proactive scale-out before KV cache hits 100% / preemptions (avg across pods >= 0.80).
   kvCacheThreshold: "0.80"
   prometheusAddress: http://prometheus.observability.svc.cluster.local:9090
   metricName: vllm_num_requests_waiting
@@ -235,17 +235,25 @@ evalGate:
 guardrails:
   enabled: false
 
-# Optional Gateway API Inference Extension (GAIE / llm-d EPP) resources (requires GAIE CRDs).
+# Optional llm-d + Gateway API Inference Extension (GAIE v1) router (requires Envoy Gateway + GAIE v1 CRDs in Sync Wave -2).
+# When enabled, LiteLLM routes through Envoy Gateway -> HTTPRoute -> InferencePool -> llm-d EPP (gRPC ext_proc).
 gaie:
   enabled: false
-  eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2
+  gatewayClassName: llm-d-eg
+  gatewayName: llm-d-gateway
+  gatewayServiceName: ""
+  poolName: vllm-pool
+  replicas: 1
+  eppImage: ghcr.io/llm-d/llm-d-inference-scheduler:v0.3.2
   criticality: Critical
 
-# Optional Disaggregated Prefill/Decode (P/D) + LMCache CPU/NVMe KV offloading (requires 2+ GPU nodes).
+# Optional llm-d Disaggregated Prefill/Decode (P/D) using NixlConnector + llm-d-routing-sidecar (requires 2+ GPU nodes).
 pdDisagg:
   enabled: false
-  kvConnector: PyNcclConnector
+  kvConnector: NixlConnector
   kvPort: 14579
+  ucxTls: cuda_ipc,cuda_copy,tcp
+  sidecarImage: ghcr.io/llm-d/llm-d-routing-sidecar:v0.3.0
   lmcacheCpuGb: 8
 
 downloadJob:

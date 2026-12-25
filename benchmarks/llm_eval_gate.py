@@ -137,6 +137,7 @@ def main() -> int:
     parser.add_argument("--min-pass-rate", type=float, default=0.80)
     parser.add_argument("--max-e2e-s", type=float, default=15.0)
     parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--json-out", default="", help="Optional path to save structured eval gate JSON")
     args = parser.parse_args()
 
     if not args.api_key:
@@ -145,11 +146,13 @@ def main() -> int:
 
     passed = 0
     latencies: list[float] = []
+    case_records: list[dict[str, object]] = []
     for case in GOLDEN_SUITE:
         ok, lat, detail = call_chat(args.url, args.api_key, args.model, case, args.timeout)
         latencies.append(lat)
         if ok:
             passed += 1
+        case_records.append({"name": case.name, "passed": ok, "latency_ms": round(lat * 1000, 1), "detail": detail})
         print(f"[{'PASS' if ok else 'FAIL'}] {case.name:<22} | {lat * 1000:6.1f}ms | {detail}")
 
     rate = passed / len(GOLDEN_SUITE)
@@ -159,6 +162,24 @@ def main() -> int:
         f"\nEVAL_GATE={'PASS' if gate_ok else 'FAIL'} | accuracy={passed}/{len(GOLDEN_SUITE)} ({rate:.0%}) "
         f"| worst_e2e={worst_s:.2f}s (slo<={args.max_e2e_s:.2f}s)"
     )
+    if args.json_out:
+        out_dir = os.path.dirname(os.path.abspath(args.json_out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        with open(args.json_out, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "model": args.model,
+                    "gate_passed": gate_ok,
+                    "passed": passed,
+                    "total": len(GOLDEN_SUITE),
+                    "pass_rate": round(rate, 4),
+                    "worst_e2e_s": round(worst_s, 3),
+                    "cases": case_records,
+                },
+                fh,
+                indent=2,
+            )
     return 0 if gate_ok else 1
 
 

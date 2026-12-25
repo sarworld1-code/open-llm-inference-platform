@@ -3,9 +3,15 @@
 ## 1. Why LLM Serving Differs from Stateless REST APIs
 - **GPU KV Cache State:** Blind round-robin load balancing destroys KV prefix cache reuse. `charts/llm` includes an optional KV-aware `inference-router` (`router.enabled: true`) between LiteLLM and vLLM.
 - **Prefill vs Decode Physics:** Long prompts (compute-bound Prefill) stall active streaming users (memory-bandwidth-bound Decode). Chunked prefill (`enableChunkedPrefill: true`) and `maxNumBatchedTokens` bound prefill slices to protect ITL.
-- **Autoscaling Signals:** CPU % is meaningless for GPU inference. `charts/llm` scales `vllm` via KEDA on `vllm:num_requests_waiting` and `vllm:gpu_cache_usage_perc`, while HPA scales stateless `litellm` pods on CPU.
+- **Autoscaling Signals:** CPU % is meaningless for GPU inference. `charts/llm` scales `vllm` via KEDA on `vllm:num_requests_waiting` and `avg(vllm:kv_cache_usage_perc)` (with legacy `gpu_cache_usage_perc` fallback), while HPA scales stateless `litellm` pods on CPU. See [ADR-0001](adr/0001-keda-queue-and-kv-autoscaling.md).
 - **Hardened Non-Root Containers (`UID 10001`):** `vllm` runs with `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, and `USER`/`LOGNAME`/`TORCHINDUCTOR_CACHE_DIR`/`TRITON_CACHE_DIR` explicitly set inside writable `/tmp` so PyTorch Inductor works on `TP > 1` without `/etc/passwd` lookups.
 - **GPU Rollout Strategy:** Single-replica multi-GPU deployments use `strategy: type: Recreate` so Kubernetes frees all 4 GPUs before scheduling the replacement pod, avoiding `Insufficient nvidia.com/gpu` rollout deadlocks.
+
+## Engineering Decision Records (ADRs) & Benchmarks
+- [ADR-0001: KEDA Autoscaling on Queue Depth and Average KV Cache Pressure](adr/0001-keda-queue-and-kv-autoscaling.md)
+- [ADR-0002: KV-Prefix Consistent-Hash Ring with Queue & KV Spillover](adr/0002-kv-aware-consistent-hash-routing.md)
+- [ADR-0003: Parallelism (TP vs. DP), KV-Cache Sizing, and Cold-Start Tradeoffs](adr/0003-parallelism-and-kv-sizing.md)
+- [Benchmarks, SLO Goodput & Capacity Planner](../benchmarks/README.md)
 
 ## 2. Included GPU & Parallelism Profiles (`charts/llm/`)
 - `values-eks-single-gpu.yaml`: `1× T4` (`g4dn.xlarge`), `Qwen2.5-1.5B-Instruct`, `TP=1`, KEDA enabled.

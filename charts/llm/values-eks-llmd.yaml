@@ -1,0 +1,14 @@
+# Production llm-d Overlay (Gateway API Inference Extension v1 + Envoy Gateway + llm-d EPP).
+# Replaces the lightweight Python kv-router with wire-speed Envoy + gRPC ext_proc KV-cache-aware scheduling.
+# Usage:
+#   helm template llm charts/llm -f charts/llm/values-eks-multi-gpu-l4.yaml -f charts/llm/values-eks-llmd.yaml
+router:
+  enabled: false
+
+gaie:
+  enabled: true
+  gatewayClassName: llm-d-eg
+  gatewayName: llm-d-gateway
+  poolName: vllm-pool
+  replicas: 1
+  eppImage: ghcr.io/llm-d/llm-d-inference-scheduler:v0.3.2

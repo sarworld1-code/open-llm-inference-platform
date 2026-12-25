@@ -11,7 +11,9 @@ data:
       - model_name: {{ .Values.litellm.config.modelName }}
         litellm_params:
           model: openai/{{ .Values.model.id }}
-          {{- if .Values.router.enabled }}
+          {{- if .Values.gaie.enabled }}
+          api_base: http://{{ .Values.gaie.gatewayServiceName | default (printf "envoy-%s-%s" .Values.namespace (.Values.gaie.gatewayName | default "llm-d-gateway")) }}.envoy-gateway-system.svc:{{ .Values.vllm.service.port }}/v1
+          {{- else if .Values.router.enabled }}
           api_base: http://inference-router.{{ .Values.namespace }}.svc:{{ .Values.vllm.service.port }}/v1
           {{- else }}
           api_base: http://{{ .Values.vllm.serviceName }}.{{ .Values.namespace }}.svc:{{ .Values.vllm.service.port }}/v1

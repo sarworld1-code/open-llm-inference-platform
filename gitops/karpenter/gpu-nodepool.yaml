@@ -1,0 +1,76 @@
+# Production Karpenter GPU NodePool + EC2NodeClass (AWS EKS)
+# Replaces static single-AZ managed GPU node groups with multi-AZ, multi-instance
+# fallback ([g6, g5, g4dn]) to absorb EC2 GPU stockouts automatically.
+# Requires Karpenter controller installed in kube-system / karpenter namespace.
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: gpu-inference
+spec:
+  amiFamily: AL2023
+  role: KarpenterNodeRole-open-llm-prod
+  subnetSelectorTerms:
+    - tags:
+        kubernetes.io/role/internal-elb: "1"
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: open-llm-prod
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 150Gi
+        volumeType: gp3
+        iops: 6000
+        throughput: 500
+        encrypted: true
+        deleteOnTermination: true
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 1
+    httpTokens: required
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-inference
+spec:
+  template:
+    metadata:
+      labels:
+        workload: gpu
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu-inference
+      taints:
+        - key: nvidia.com/gpu
+          value: "true"
+          effect: NoSchedule
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand", "spot"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values:
+            - g6.xlarge
+            - g6.12xlarge
+            - g5.xlarge
+            - g5.12xlarge
+            - g4dn.xlarge
+            - g4dn.12xlarge
+  limits:
+    cpu: "192"
+    nvidia.com/gpu: "16"
+  disruption:
+    # Never consolidate an active GPU inference pod mid-stream; reclaim only when empty.
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 5m

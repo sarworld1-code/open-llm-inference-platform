@@ -426,12 +426,13 @@ aws eks update-kubeconfig --name open-llm-prod --region us-east-2
 
 ---
 
-## Learning Path & Deep Dives
+## Learning Path, Benchmarks & ADRs
 
+- **[benchmarks/README.md](benchmarks/README.md)** — Staged SSE load testing, SLO-constrained goodput, GQA KV-cache capacity planner, SVG Pareto report generator, and live benchmark results/screenshots.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Production design decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
 - **[docs/TIER_0_GUIDE.md](docs/TIER_0_GUIDE.md)** — Beginner-friendly walkthrough of Tier 0, LLM inference fundamentals, and links to external handbooks ([Modular Handbook](https://handbook.modular.com/), NVIDIA, Anyscale, vLLM, PagedAttention).
 - **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** — From-scratch AWS account authentication, KMS S3 state + OIDC bootstrap, GitHub Environment wiring, and GPU quota requests.
 - **[docs/LEARNING_PATH.md](docs/LEARNING_PATH.md)** — Stage 1–3 hands-on drills + official references (vLLM, FlashAttention-2, NCCL, DCGM, `llm-d`, GAIE, KEDA, Argo CD, LiteLLM).
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Production design decisions and included GPU profiles (`TP=4`, L4 `FP8`, LWS `PP=2`, AWQ, speculative decoding, P/D disaggregation).
 
 ## License
 

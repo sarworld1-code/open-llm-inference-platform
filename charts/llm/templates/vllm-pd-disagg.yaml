@@ -1,9 +1,53 @@
 {{- if .Values.pdDisagg.enabled }}
+{{- $kvConn := .Values.pdDisagg.kvConnector | default "NixlConnector" }}
+{{- $useLmcache := contains "LMCache" $kvConn }}
 {{- /*
-Disaggregated Prefill / Decode (P/D) + LMCache Tiered CPU/NVMe KV Offloading.
-Splits compute-bound Prefill (kv_producer) from bandwidth-bound Decode (kv_consumer)
-across 2 GPU nodes so long-prompt prefill storms never stall active decode ITL.
+llm-d Disaggregated Prefill / Decode (P/D) using NVIDIA NIXL (NixlConnector) + llm-d-routing-sidecar.
+Splits compute-bound Prefill (kv_producer, llm-d.ai/role=prefill) from bandwidth-bound Decode
+(kv_consumer, llm-d.ai/role=decode) across 2+ GPU nodes. The llm-d-routing-sidecar runs on the
+decode pod (:8000 -> local vLLM :8001) and coordinates KV block transfer over NIXL/UCX.
 */ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-prefill
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+    llm-d.ai/role: prefill
+spec:
+  type: ClusterIP
+  selector:
+    app: vllm
+    llm-d.ai/role: prefill
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+    - name: nixl
+      port: {{ .Values.pdDisagg.kvPort | default 14579 }}
+      targetPort: nixl
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-decode
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+    app: vllm
+    llm-d.ai/role: decode
+spec:
+  type: ClusterIP
+  selector:
+    app: vllm
+    llm-d.ai/role: decode
+  ports:
+    - name: http
+      port: 8000
+      targetPort: proxy
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,19 +56,23 @@ metadata:
   labels:
     {{- include "llm.labels" . | nindent 4 }}
     app: vllm
-    pd.role: prefill
+    llm-d.ai/role: prefill
 spec:
   replicas: 1
   selector:
     matchLabels:
       app: vllm
-      pd.role: prefill
+      llm-d.ai/role: prefill
   template:
     metadata:
       labels:
         app: vllm
-        pd.role: prefill
+        llm-d.ai/role: prefill
         {{- include "llm.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: {{ .Values.vllm.serviceAccountName }}
       automountServiceAccountToken: false
@@ -57,18 +105,28 @@ spec:
             - --no-enable-log-requests
             {{- end }}
             - --kv-transfer-config
-            - '{"kv_connector":"{{ .Values.pdDisagg.kvConnector | default "PyNcclConnector" }}","kv_role":"kv_producer","kv_rank":0,"kv_parallel_size":2,"kv_port":{{ .Values.pdDisagg.kvPort | default 14579 }}}'
+            - '{"kv_connector":"{{ $kvConn }}","kv_role":"kv_producer"}'
           env:
             - name: HOME
               value: /tmp
             - name: HF_HOME
               value: /model-cache
+            - name: VLLM_NIXL_SIDE_CHANNEL_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: VLLM_NIXL_SIDE_CHANNEL_PORT
+              value: {{ .Values.pdDisagg.kvPort | default 14579 | quote }}
+            - name: UCX_TLS
+              value: {{ .Values.pdDisagg.ucxTls | default "cuda_ipc,cuda_copy,tcp" | quote }}
+            {{- if $useLmcache }}
             - name: LMCACHE_USE_EXPERIMENTAL
               value: "True"
             - name: LMCACHE_LOCAL_CPU
               value: "True"
             - name: LMCACHE_MAX_LOCAL_CPU_SIZE
               value: {{ .Values.pdDisagg.lmcacheCpuGb | default 8 | quote }}
+            {{- end }}
             - name: VLLM_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -77,6 +135,8 @@ spec:
           ports:
             - name: http
               containerPort: 8000
+            - name: nixl
+              containerPort: {{ .Values.pdDisagg.kvPort | default 14579 }}
           securityContext:
             {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
           resources:
@@ -108,19 +168,23 @@ metadata:
   labels:
     {{- include "llm.labels" . | nindent 4 }}
     app: vllm
-    pd.role: decode
+    llm-d.ai/role: decode
 spec:
   replicas: 1
   selector:
     matchLabels:
       app: vllm
-      pd.role: decode
+      llm-d.ai/role: decode
   template:
     metadata:
       labels:
         app: vllm
-        pd.role: decode
+        llm-d.ai/role: decode
         {{- include "llm.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8001"
+        prometheus.io/path: "/metrics"
     spec:
       serviceAccountName: {{ .Values.vllm.serviceAccountName }}
       automountServiceAccountToken: false
@@ -133,6 +197,34 @@ spec:
       tolerations:
         {{- toYaml .Values.vllm.tolerations | nindent 8 }}
       containers:
+        - name: llm-d-routing-sidecar
+          image: {{ .Values.pdDisagg.sidecarImage | default "ghcr.io/llm-d/llm-d-routing-sidecar:v0.3.0" }}
+          args:
+            - --port=8000
+            - --vllm-port=8001
+            - --connector=nixlv2
+            - --enable-ssrf-protection=true
+          env:
+            - name: INFERENCE_POOL_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: INFERENCE_POOL_NAME
+              value: {{ .Values.gaie.poolName | default "vllm-pool" | quote }}
+          ports:
+            - name: proxy
+              containerPort: 8000
+          securityContext:
+            {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+              ephemeral-storage: 256Mi
         - name: vllm-decode
           image: {{ .Values.vllm.image }}
           args:
@@ -141,7 +233,7 @@ spec:
             - --host
             - 0.0.0.0
             - --port
-            - "8000"
+            - "8001"
             - --dtype
             - {{ .Values.vllm.dtype | quote }}
             - --max-model-len
@@ -153,18 +245,28 @@ spec:
             - --no-enable-log-requests
             {{- end }}
             - --kv-transfer-config
-            - '{"kv_connector":"{{ .Values.pdDisagg.kvConnector | default "PyNcclConnector" }}","kv_role":"kv_consumer","kv_rank":1,"kv_parallel_size":2,"kv_port":{{ .Values.pdDisagg.kvPort | default 14579 }}}'
+            - '{"kv_connector":"{{ $kvConn }}","kv_role":"kv_consumer"}'
           env:
             - name: HOME
               value: /tmp
             - name: HF_HOME
               value: /model-cache
+            - name: VLLM_NIXL_SIDE_CHANNEL_HOST
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: VLLM_NIXL_SIDE_CHANNEL_PORT
+              value: {{ .Values.pdDisagg.kvPort | default 14579 | quote }}
+            - name: UCX_TLS
+              value: {{ .Values.pdDisagg.ucxTls | default "cuda_ipc,cuda_copy,tcp" | quote }}
+            {{- if $useLmcache }}
             - name: LMCACHE_USE_EXPERIMENTAL
               value: "True"
             - name: LMCACHE_LOCAL_CPU
               value: "True"
             - name: LMCACHE_MAX_LOCAL_CPU_SIZE
               value: {{ .Values.pdDisagg.lmcacheCpuGb | default 8 | quote }}
+            {{- end }}
             - name: VLLM_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -172,7 +274,9 @@ spec:
                   key: {{ .Values.litellm.vllmApiKeySecretKey }}
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8001
+            - name: nixl
+              containerPort: {{ .Values.pdDisagg.kvPort | default 14579 }}
           securityContext:
             {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
           resources:

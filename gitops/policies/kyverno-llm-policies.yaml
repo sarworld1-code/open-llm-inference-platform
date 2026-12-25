@@ -1,0 +1,90 @@
+# Kyverno Policy-as-Code Guardrails for the `llm` Inference Namespace.
+# Scoped strictly to namespace `llm` so privileged DaemonSets (nvidia-device-plugin,
+# dcgm-exporter, promtail) in system/observability namespaces are unaffected.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: llm-disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow Mutable Image Tags in LLM Namespace
+    policies.kyverno.io/category: Supply Chain Security
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: require-pinned-image-tag
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["llm"]
+      validate:
+        message: "Images in the `llm` namespace must use an explicit version tag or digest (never `:latest`)."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest & *:*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: llm-enforce-restricted-pod-security
+  annotations:
+    policies.kyverno.io/title: Enforce Non-Root & ReadOnlyRootFS in LLM Namespace
+    policies.kyverno.io/category: Pod Security Standards (Restricted)
+    policies.kyverno.io/severity: high
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: check-container-security-context
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["llm"]
+      validate:
+        message: "All containers in `llm` must run non-root with readOnlyRootFilesystem=true, allowPrivilegeEscalation=false, and drop ALL capabilities."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop:
+                      - ALL
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: llm-require-resource-limits
+  annotations:
+    policies.kyverno.io/title: Require CPU and Memory Limits in LLM Namespace
+    policies.kyverno.io/category: Multi-Tenancy & Stability
+    policies.kyverno.io/severity: medium
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: validate-cpu-memory-limits
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["llm"]
+      validate:
+        message: "All containers in `llm` must declare CPU and memory requests and limits."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  requests:
+                    cpu: "?*"
+                    memory: "?*"
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
