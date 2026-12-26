@@ -719,6 +719,7 @@ def cmd_validate(_: argparse.Namespace) -> int:
             ["values-eks-g4dn.yaml", "values-eks-g4dn-lws-pp2.yaml"],
             ["values-eks-g4dn.yaml", "values-eks-t4-pd-disagg.yaml"],
             ["values-eks-multi-gpu-l4.yaml", "values-eks-llmd.yaml"],
+            ["values-eks-multi-gpu-l4.yaml", "values-eks-l4-32b-awq.yaml"],
         ]
         for profile in helm_profiles:
             cmd = ["helm", "template", "llm", "charts/llm"]
