@@ -34,6 +34,7 @@ Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aw
 | **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |
 | **Live Autoscaling & GPU Saturation** | **4,454** prefill / **729** decode | `100%` SM / `100%` Mem BW | `73 W` / `47 °C` | **26/26 UP · 0 alerts** | LiteLLM HPA **`2 → 6`**, KEDA **`vllm` `1 → 2`** (`queue=19`) |
 | **Rung 2: `Qwen2.5-7B-AWQ` (4-bit, `1× T4`)** | **425.5** peak (`154` @ `c=4`) | 6531 → **258 ms** (p50 RAG) | **30.0 ms** (`c=4`) | **$0.34** (`$0.95` @ `c=4`) | Eval **PASS (80%)**, **25.3×** faster RAG TTFT p50 ([Full Pack →](benchmarks/runs/qwen2.5-7b-awq-1x-t4/README.md)) |
+| **Rung 3: `Qwen2.5-7B` BF16 (`4× L4`, `TP=4`)** | **793.6** peak (`9,404` prefill) | 4169 → **729 ms** (p95 RAG) | **16.9 ms** (`c=1`) | **$1.61** (`$3.75` @ `c=8`) | 4-GPU NCCL lockstep, HPA **`2→7`**, Eval caught FP8 KV bug ([Full Pack →](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
 
 ![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
 
