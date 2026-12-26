@@ -9,6 +9,8 @@ gaie:
   enabled: true
   gatewayClassName: llm-d-eg
   gatewayName: llm-d-gateway
+  # Deterministic Envoy Gateway ClusterIP Service name for namespace=llm, gateway=llm-d-gateway
+  gatewayServiceName: envoy-llm-llm-d-gateway-f7d7cd3f
   poolName: vllm-pool
   replicas: 1
   eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2
