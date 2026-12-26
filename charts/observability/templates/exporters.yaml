@@ -233,6 +233,8 @@ spec:
         - name: kube-state-metrics
           image: {{ .Values.exporters.kubeStateMetrics.image }}
           imagePullPolicy: IfNotPresent
+          args:
+            - --resources=nodes,pods,services,endpoints,namespaces,persistentvolumeclaims,resourcequotas,limitranges,deployments,replicasets,daemonsets,statefulsets,jobs,cronjobs,horizontalpodautoscalers
           ports:
             - name: http-metrics
               containerPort: 8080

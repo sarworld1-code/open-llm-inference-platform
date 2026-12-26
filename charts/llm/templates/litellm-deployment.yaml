@@ -84,6 +84,10 @@ spec:
             {{- end }}
             - name: HOME
               value: /tmp
+            {{- if .Values.litellm.prometheusCallback }}
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /tmp
+            {{- end }}
           ports:
             - name: http
               containerPort: 4000
