@@ -480,4 +480,4 @@ aws eks update-kubeconfig --name open-llm-prod --region us-east-2
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE).
+Apache 2.0
