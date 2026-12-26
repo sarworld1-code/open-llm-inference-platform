@@ -76,8 +76,8 @@ litellm:
   vllmApiKeySecretKey: api_key
   resources:
     requests:
-      cpu: 500m
-      memory: 1Gi
+      cpu: 200m
+      memory: 512Mi
       ephemeral-storage: 128Mi
     limits:
       cpu: "2"
