@@ -13,7 +13,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
       "targets": [
         {
-          "expr": "max(DCGM_FI_DEV_GPU_UTIL)",
+          "expr": "max(DCGM_FI_DEV_GPU_UTIL_RATIO * 100) or max(DCGM_FI_DEV_GPU_UTIL)",
           "legendFormat": "SM %",
           "refId": "A"
         }
@@ -43,7 +43,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
       "targets": [
         {
-          "expr": "max(DCGM_FI_DEV_MEM_COPY_UTIL)",
+          "expr": "max(DCGM_FI_DEV_MEMORY_UTIL_RATIO * 100) or max(DCGM_FI_DEV_MEM_COPY_UTIL)",
           "legendFormat": "Mem BW %",
           "refId": "A"
         }
@@ -73,7 +73,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
       "targets": [
         {
-          "expr": "max(DCGM_FI_DEV_FB_USED)",
+          "expr": "max(DCGM_FI_DEV_FB_USED_BYTES / 1048576) or max(DCGM_FI_DEV_FB_USED)",
           "legendFormat": "MiB",
           "refId": "A"
         }
@@ -100,7 +100,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
       "targets": [
         {
-          "expr": "max(DCGM_FI_DEV_POWER_USAGE)",
+          "expr": "max(DCGM_FI_DEV_BOARD_POWER_WATTS) or max(DCGM_FI_DEV_POWER_USAGE)",
           "legendFormat": "W",
           "refId": "A"
         }
@@ -128,7 +128,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
       "targets": [
         {
-          "expr": "max(DCGM_FI_DEV_GPU_TEMP)",
+          "expr": "max(DCGM_FI_DEV_GPU_TEMP_CELSIUS) or max(DCGM_FI_DEV_GPU_TEMP)",
           "legendFormat": "°C",
           "refId": "A"
         }
@@ -181,12 +181,12 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_GPU_UTIL",
+          "expr": "(DCGM_FI_DEV_GPU_UTIL_RATIO * 100) or DCGM_FI_DEV_GPU_UTIL",
           "legendFormat": "SM Compute Util % ({{node}})",
           "refId": "A"
         },
         {
-          "expr": "DCGM_FI_DEV_MEM_COPY_UTIL",
+          "expr": "(DCGM_FI_DEV_MEMORY_UTIL_RATIO * 100) or DCGM_FI_DEV_MEM_COPY_UTIL",
           "legendFormat": "VRAM Bandwidth Util % ({{node}})",
           "refId": "B"
         }
@@ -208,12 +208,12 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_FB_USED",
+          "expr": "(DCGM_FI_DEV_FB_USED_BYTES / 1048576) or DCGM_FI_DEV_FB_USED",
           "legendFormat": "VRAM Used ({{node}})",
           "refId": "A"
         },
         {
-          "expr": "DCGM_FI_DEV_FB_FREE",
+          "expr": "(DCGM_FI_DEV_FB_FREE_BYTES / 1048576) or DCGM_FI_DEV_FB_FREE",
           "legendFormat": "VRAM Free ({{node}})",
           "refId": "B"
         }
@@ -234,12 +234,12 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_POWER_USAGE",
+          "expr": "DCGM_FI_DEV_BOARD_POWER_WATTS or DCGM_FI_DEV_POWER_USAGE",
           "legendFormat": "Power (W)",
           "refId": "A"
         },
         {
-          "expr": "DCGM_FI_DEV_GPU_TEMP",
+          "expr": "DCGM_FI_DEV_GPU_TEMP_CELSIUS or DCGM_FI_DEV_GPU_TEMP",
           "legendFormat": "Temp (°C)",
           "refId": "B"
         }

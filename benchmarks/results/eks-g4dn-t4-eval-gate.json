@@ -1,0 +1,40 @@
+{
+  "model": "lab-qwen-1.5b",
+  "gate_passed": false,
+  "passed": 3,
+  "total": 5,
+  "pass_rate": 0.6,
+  "worst_e2e_s": 0.561,
+  "cases": [
+    {
+      "name": "arithmetic_sanity",
+      "passed": true,
+      "latency_ms": 253.8,
+      "detail": "got='Final answer: 408'"
+    },
+    {
+      "name": "kv_cache_concept",
+      "passed": false,
+      "latency_ms": 395.7,
+      "detail": "got='PagedAttention manages the attention mechanism for large sequences of data in language mod'"
+    },
+    {
+      "name": "json_triage_schema",
+      "passed": true,
+      "latency_ms": 424.2,
+      "detail": "keys_ok=['severity', 'component']"
+    },
+    {
+      "name": "json_http429_schema",
+      "passed": true,
+      "latency_ms": 561.3,
+      "detail": "keys_ok=['status_code', 'action']"
+    },
+    {
+      "name": "prefill_vs_decode",
+      "passed": false,
+      "latency_ms": 260.6,
+      "detail": "got='Decode'"
+    }
+  ]
+}

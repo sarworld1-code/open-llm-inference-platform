@@ -22,6 +22,21 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
+## Live Benchmark Highlights (AWS EKS `1.37`, `g4dn.xlarge` `1× T4`)
+
+Measured end-to-end through **LiteLLM + Redis → KV-Aware Router → vLLM `v0.35.0`** (full JSON artifacts & charts in [benchmarks/README.md](benchmarks/README.md)):
+
+| Experiment (`Qwen2.5-1.5B-Instruct`, FP16) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
+|---|---:|---:|---:|---:|---|
+| **Baseline (`c=6`)** | 311.4 | 240 / 518 ms | 34.2 ms | $0.47 | `87.8%`–`100%` SLO goodput |
+| **Steady Batching (`c=24`)** | **646.0** | 2588 / 3512 ms | 134.0 ms | **$0.23** | **2.1×** throughput, **51%** lower cost/token |
+| **Prefill Storm (`c=48`)** | 198.3 | 7814 / 13490 ms | 395.7 ms | $0.74 | `702` clean `HTTP 429` backpressure sheds, **`0` 5xx/OOM** |
+| **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 90.1 → **245.2** | 3585 → **296 ms** (p50) | 308.9 → **64.6 ms** | $1.62 → **$0.60** | **12.1× faster TTFT p50**, **2.7×** throughput, **63%** lower cost |
+
+![Inference Pareto Frontier](benchmarks/charts/pareto_throughput_vs_itl.svg)
+
+---
+
 ## Architecture (AWS EKS Tiers 1 & 2)
 
 ```mermaid

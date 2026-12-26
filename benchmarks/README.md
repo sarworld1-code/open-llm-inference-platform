@@ -79,15 +79,41 @@ python benchmarks/render_report.py
 
 ---
 
-## Recorded Benchmark Results
+## Recorded Benchmark Results (Live AWS EKS `1.37`, `g4dn.xlarge` `1× T4`)
 
+### 1. Summary Across Live Runs
 <!-- BENCHMARK_TABLE_START -->
-_Run `llm_load_test.py --json-out benchmarks/results/<profile>.json` and `python benchmarks/render_report.py` to populate live numbers and SVG charts._
+| Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `eks-g4dn-xlarge-1x-t4-fp16` | `lab-qwen-1.5b` | 646.0 | 8.6% | 9489 | 173.1 | $0.41 | $1.36 | [eks-g4dn-xlarge-1x-t4-fp16.json](results/eks-g4dn-xlarge-1x-t4-fp16.json) |
+| `eks-t4-prefix-off` | `lab-qwen-1.5b` | 90.1 | 0.0% | 5782 | 308.9 | $1.62 | $5.41 | [eks-t4-prefix-off.json](results/eks-t4-prefix-off.json) |
+| `eks-t4-prefix-on` | `lab-qwen-1.5b` | 245.2 | 5.5% | 1338 | 64.6 | $0.60 | $1.99 | [eks-t4-prefix-on.json](results/eks-t4-prefix-on.json) |
 <!-- BENCHMARK_TABLE_END -->
 
-## Visual Evidence (`screenshots/` & `charts/`)
+### 2. Staged 5-Stage Load Profile (`g4dn.xlarge`, `1× T4`, `Qwen2.5-1.5B-Instruct`, FP16)
+| Stage | Concurrency | OK / 429 / Err | Out tok/s | SLO Goodput | TTFT p50 / p95 | ITL p50 / p95 | $/1M @100% | Behavior Observed |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| `1-baseline` | 6 | 74 / 0 / 0 | 311.4 | **87.8%** | 240 / 518 ms | 15.0 / 34.2 ms | $0.47 | Low-latency baseline |
+| `2-steady-batching` | 24 | 170 / 0 / 0 | **646.0** | 0.0% | 2588 / 3512 ms | 0.3 / 134.0 ms | **$0.23** | 2.1× throughput via continuous batching |
+| `3-prefill-storm` | 48 | 55 / **702** / 0 | 198.3 | 0.0% | 7814 / 13490 ms | 2.3 / 395.7 ms | $0.74 | LiteLLM `maxParallelRequests=24` sheds overload cleanly (`0` 5xx/OOM) |
+| `4-burst-backpressure` | 60 | 52 / **401** / 0 | 264.7 | 0.0% | 4940 / 11886 ms | 0.4 / 299.8 ms | $0.55 | Sustained backpressure protection |
+| `5-cooldown` | 6 | 66 / 0 / 0 | 308.9 | **100.0%** | 240 / 357 ms | 15.4 / 28.8 ms | $0.47 | Immediate full recovery |
 
-Once live runs are captured, place screenshots in `benchmarks/screenshots/`:
+### 3. Automatic Prefix Caching A/B (`c=8`, ~1.8k-token RAG Prompts, `1× T4`)
+| Mode | Out tok/s | TTFT p50 | TTFT p95 | ITL p95 | $/1M @100% | Delta |
+|---|---:|---:|---:|---:|---:|---|
+| Unique prefixes (`prefix-off`) | 90.1 | 3,585 ms | 5,782 ms | 308.9 ms | $1.62 | Baseline |
+| Shared prefix (`prefix-on`) | **245.2** | **296 ms** | **1,338 ms** | **64.6 ms** | **$0.60** | **12.1× faster TTFT p50 · 2.7× throughput · 63% lower cost** |
+
+## Pareto & Scaling Charts (`charts/`)
+
+![Inference Pareto Frontier: Throughput vs Decode Latency](charts/pareto_throughput_vs_itl.svg)
+
+![Prefill Scaling: TTFT p95 vs Concurrency](charts/ttft_vs_concurrency.svg)
+
+## Visual Evidence (`screenshots/`)
+
+Place or refresh live captures in `benchmarks/screenshots/`:
 - `grafana-vllm-dashboard.png` — TTFT/ITL percentiles, KV cache utilization, waiting/running queue, prefix cache hit rate
-- `grafana-gpu-dcgm-dashboard.png` — DCGM GPU utilization, HBM/GDDR memory, power & temperature across `gpu="0..3"`
+- `grafana-gpu-dcgm-dashboard.png` — DCGM GPU utilization, HBM/GDDR memory, power & temperature
 - `lab-ui-live-load.png` — Interactive Inference Learning Lab streaming KPIs & load scenario output
