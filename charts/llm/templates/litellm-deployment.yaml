@@ -10,6 +10,11 @@ spec:
   {{- if not .Values.litellm.hpa.enabled }}
   replicas: {{ .Values.litellm.replicas }}
   {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: litellm
