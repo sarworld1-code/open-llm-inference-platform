@@ -37,7 +37,8 @@ Other runtime choices in the chart:
 - LiteLLM multi-worker Prometheus metrics require `litellm.prometheusCallback: true` and `PROMETHEUS_MULTIPROC_DIR=/tmp`.
 - `gpu-node-healer` filters to fatal hardware XIDs (`48, 63, 64, 74, 79, 92, 94, 95`) and ECC double-bit errors, capped by `MAX_CORDON_RATIO=0.5`.
 
-## Optional additions for external traffic
+## Optional additions for locked-down or external clusters
+- Mirror or rebuild all container images into a private registry (e.g., Amazon ECR with VPC interface endpoints `ecr.api` and `ecr.dkr`) instead of pulling from public Docker Hub/GHCR. Scan images with Trivy/Grype, generate SBOMs, sign with Cosign, pin immutable `@sha256:...` digests, and enforce registry allowlists + signature verification with Kyverno `verifyImages`.
 - Put an ALB or Envoy Gateway with ACM TLS and WAF in front of LiteLLM, and enable Postgres (`litellm.postgres.enabled: true`) for per-tenant keys and budgets. See [README.md](../README.md#how-access--exposure-works-local---company-internal---public-internet).
 - Mirror model weights to private S3 (`model.s3Uri`) or FSx for Lustre for faster cold starts.
 - Use `gitops/karpenter/gpu-nodepool.yaml` across multiple instance families and AZs to handle EC2 GPU stockouts.
