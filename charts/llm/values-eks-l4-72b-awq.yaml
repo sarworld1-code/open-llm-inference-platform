@@ -1,5 +1,5 @@
 # Overlay for values-eks-multi-gpu-l4.yaml:
-# Rung 5 — Frontier 72B Multi-GPU Tensor Parallelism (TP=4 mandatory): Qwen2.5-72B-Instruct-AWQ (~41.5 GB weights)
+# Rung 5 — 72B Multi-GPU Tensor Parallelism (TP=4 mandatory): Qwen2.5-72B-Instruct-AWQ (~41.5 GB weights)
 # across 4x NVIDIA L4 24 GB (96 GB VRAM total) on g6.12xlarge ($4.60/hr).
 # Usage:
 #   helm template llm charts/llm -f charts/llm/values-eks-multi-gpu-l4.yaml -f charts/llm/values-eks-l4-72b-awq.yaml

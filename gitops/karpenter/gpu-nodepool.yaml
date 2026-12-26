@@ -1,4 +1,4 @@
-# Production Karpenter GPU NodePool + EC2NodeClass (AWS EKS)
+# Karpenter GPU NodePool + EC2NodeClass (AWS EKS)
 # Replaces static single-AZ managed GPU node groups with multi-AZ, multi-instance
 # fallback ([g6, g5, g4dn]) to absorb EC2 GPU stockouts automatically.
 # Requires Karpenter controller installed in kube-system / karpenter namespace.

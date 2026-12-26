@@ -1,4 +1,4 @@
-# EKS g4dn.xlarge (T4) private production profile — synced by Argo Application `llm`.
+# EKS g4dn.xlarge (T4) private profile — synced by Argo Application `llm`.
 namespace: llm
 
 model:
