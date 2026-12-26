@@ -12,6 +12,8 @@ sys.path.insert(0, str(ROOT / "benchmarks"))
 import kv_capacity_planner as kcp
 import llm_load_test as llt
 import render_report as rr
+import run_guidellm as rg
+import run_lm_eval as rle
 
 
 def test_compute_stage_metrics_goodput_and_cost() -> None:
@@ -77,3 +79,38 @@ def test_render_report_generates_markdown_and_svg(tmp_path: Path) -> None:
     svg = rr.render_svg_scatter("Test", "X", "Y", [("s1", [(320.0, 22.0, "c6"), (915.0, 49.0, "c24")])], slo_y=50.0, slo_label="SLO")
     assert svg.startswith("<svg")
     assert "SLO" in svg
+
+
+def test_guidellm_slo_gate_pass_and_fail(tmp_path: Path) -> None:
+    report = tmp_path / "guidellm.json"
+    payload = {
+        "benchmarks": [
+            {
+                "config": {"strategy": {"rate": 4.0}},
+                "metrics": {
+                    "time_to_first_token_ms": {"successful": {"percentiles": {"p95": 210.0}}},
+                    "inter_token_latency_ms": {"successful": {"percentiles": {"p95": 28.0}}},
+                    "output_tokens_per_second": {"successful": {"mean": 310.5}},
+                },
+            }
+        ]
+    }
+    report.write_text(json.dumps(payload), encoding="utf-8")
+    passed, rows = rg.evaluate_guidellm_report(report, slo_ttft_ms=500.0, slo_itl_ms=50.0)
+    assert passed is True
+    assert len(rows) == 1 and rows[0]["slo_pass"] is True
+
+    failed, _ = rg.evaluate_guidellm_report(report, slo_ttft_ms=100.0, slo_itl_ms=50.0)
+    assert failed is False
+
+
+def test_lm_eval_accuracy_gate_pass_and_fail(tmp_path: Path) -> None:
+    report = tmp_path / "results.json"
+    payload = {"results": {"gsm8k": {"exact_match,strict-match": 0.78, "exact_match_stderr,strict-match": 0.04}}}
+    report.write_text(json.dumps(payload), encoding="utf-8")
+    passed, rows = rle.evaluate_lm_eval_report(report, min_score=0.70)
+    assert passed is True
+    assert rows[0]["task"] == "gsm8k" and rows[0]["score"] == 0.78
+
+    failed, _ = rle.evaluate_lm_eval_report(report, min_score=0.85)
+    assert failed is False
