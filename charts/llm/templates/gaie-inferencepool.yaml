@@ -109,10 +109,13 @@ metadata:
     {{- include "llm.labels" . | nindent 4 }}
 rules:
   - apiGroups: [""]
-    resources: ["pods"]
+    resources: ["pods", "endpoints", "services"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["inference.networking.k8s.io"]
-    resources: ["inferencepools"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["inference.networking.k8s.io", "inference.networking.x-k8s.io"]
+    resources: ["inferencepools", "inferencepools/status", "inferenceobjectives"]
     verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -160,7 +163,7 @@ spec:
         {{- include "llm.podSecurityContext" . | nindent 8 }}
       containers:
         - name: epp
-          image: {{ .Values.gaie.eppImage | default "ghcr.io/llm-d/llm-d-inference-scheduler:v0.3.2" }}
+          image: {{ .Values.gaie.eppImage | default "registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2" }}
           args:
             - --pool-name
             - {{ .Values.gaie.poolName | default "vllm-pool" }}

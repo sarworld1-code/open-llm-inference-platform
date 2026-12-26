@@ -11,4 +11,4 @@ gaie:
   gatewayName: llm-d-gateway
   poolName: vllm-pool
   replicas: 1
-  eppImage: ghcr.io/llm-d/llm-d-inference-scheduler:v0.3.2
+  eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2
