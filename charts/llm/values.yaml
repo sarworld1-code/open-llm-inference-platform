@@ -104,6 +104,7 @@ vllm:
 litellm:
   image: ghcr.io/berriai/litellm:v1.114.2
   replicas: 2
+  prometheusCallback: true
   enableServiceLinks: false
   terminationGracePeriodSeconds: 60
   service:

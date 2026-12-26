@@ -11,6 +11,12 @@ spec:
     repoURL: https://kedacore.github.io/charts
     chart: keda
     targetRevision: 2.21.2
+    helm:
+      valuesObject:
+        prometheus:
+          operator:
+            enabled: true
+            port: 8080
   destination:
     server: https://kubernetes.default.svc
     namespace: keda

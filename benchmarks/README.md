@@ -113,7 +113,11 @@ python benchmarks/render_report.py
 
 ## Visual Evidence (`screenshots/`)
 
-Place or refresh live captures in `benchmarks/screenshots/`:
-- `grafana-vllm-dashboard.png` — TTFT/ITL percentiles, KV cache utilization, waiting/running queue, prefix cache hit rate
-- `grafana-gpu-dcgm-dashboard.png` — DCGM GPU utilization, HBM/GDDR memory, power & temperature
-- `lab-ui-live-load.png` — Interactive Inference Learning Lab streaming KPIs & load scenario output
+### Grafana — vLLM LLM Inference (TTFT, ITL/TPOT, Throughput, KV Cache & Prefix Cache Hit Rate)
+![Grafana vLLM LLM Inference Dashboard](screenshots/grafana-vllm-dashboard.png)
+
+### Grafana — Kubernetes, GPU & CPU (NVIDIA DCGM SM Compute, Memory Bandwidth, VRAM, Power & Temp)
+![Grafana Kubernetes GPU & CPU DCGM Dashboard](screenshots/grafana-gpu-dcgm-dashboard.png)
+
+### Interactive Inference Learning Lab UI (Live EKS KPIs & Load Runner)
+![Inference Learning Lab UI](screenshots/lab-ui-live-load.png)

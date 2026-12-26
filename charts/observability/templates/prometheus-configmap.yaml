@@ -272,7 +272,7 @@ data:
           - record: vllm:ttft_seconds:p95
             expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[2m])))
           - record: vllm:tpot_seconds:p95
-            expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_per_output_token_seconds_bucket[2m])))
+            expr: histogram_quantile(0.95, sum by (le) (rate(vllm:request_time_per_output_token_seconds_bucket[2m]))) or histogram_quantile(0.95, sum by (le) (rate(vllm:time_per_output_token_seconds_bucket[2m])))
           - record: vllm:generation_tokens_per_second
             expr: sum(rate(vllm:generation_tokens_total[1m]))
           - record: vllm:prompt_tokens_per_second
@@ -295,7 +295,7 @@ data:
             annotations:
               summary: "LiteLLM Prometheus target is down"
           - alert: VllmKvCacheHigh
-            expr: max(vllm:gpu_cache_usage_perc) > 0.90
+            expr: (max(vllm:kv_cache_usage_perc) or max(vllm:gpu_cache_usage_perc)) > 0.90
             for: 2m
             labels:
               severity: page
@@ -358,7 +358,7 @@ data:
             annotations:
               summary: "KEDA operator is down - GPU autoscaling is paused"
           - alert: ClusterAutoscalerDown
-            expr: absent(up{job="cluster-autoscaler"}) or max(up{job="cluster-autoscaler"}) == 0
+            expr: max(up{job="cluster-autoscaler"}) == 0
             for: 3m
             labels:
               severity: page
@@ -380,7 +380,7 @@ data:
               summary: 'NVIDIA Xid hardware/driver error on {{ "{{" }} $labels.node {{ "}}" }}'
               description: "DCGM detected GPU Xid errors - inspect dmesg and cordon/drain affected GPU node"
           - alert: GpuThermalThrottling
-            expr: DCGM_FI_DEV_GPU_TEMP > 85
+            expr: (DCGM_FI_DEV_GPU_TEMP_CELSIUS > 85) or (DCGM_FI_DEV_GPU_TEMP > 85)
             for: 2m
             labels:
               severity: warning

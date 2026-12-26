@@ -35,6 +35,20 @@ Measured end-to-end through **LiteLLM + Redis → KV-Aware Router → vLLM `v0.3
 
 ![Inference Pareto Frontier](benchmarks/charts/pareto_throughput_vs_itl.svg)
 
+<details>
+<summary><strong>Live Cluster Screenshots (Grafana vLLM, NVIDIA DCGM GPU Telemetry & Lab UI)</strong></summary>
+
+#### Grafana — vLLM Inference (TTFT, ITL/TPOT, Prefill vs Decode Throughput, 100% Prefix Cache Hit Peak)
+![Grafana vLLM Dashboard](benchmarks/screenshots/grafana-vllm-dashboard.png)
+
+#### Grafana — NVIDIA DCGM GPU Telemetry (SM Compute, Memory Bandwidth, VRAM 12.3 GiB, T4 Power & Temp)
+![Grafana DCGM GPU Dashboard](benchmarks/screenshots/grafana-gpu-dcgm-dashboard.png)
+
+#### Interactive Inference Learning Lab UI
+![Inference Learning Lab UI](benchmarks/screenshots/lab-ui-live-load.png)
+
+</details>
+
 ---
 
 ## Architecture (AWS EKS Tiers 1 & 2)
