@@ -1,68 +1,67 @@
 # Open LLM Inference Platform
 
-An **open-source Kubernetes LLM inference platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
+A Kubernetes stack for serving open-weights LLMs with vLLM, LiteLLM, KEDA, Argo CD, and Prometheus/Grafana/DCGM observability. You can run it locally on Docker with a simulated backend for $0, or deploy it to a private AWS EKS cluster on T4 and L4 GPUs.
 
----
+## Tiers and versions
 
-## What Each Tier Includes (and Verified Versions)
-
-| Capability | Tier 0: Local (Docker) | Tier 1: AWS EKS `1.37` (Single GPU) | Tier 2: AWS EKS `1.37` (Multi-GPU `TP=4`) |
+| Capability | Tier 0: Local (Docker) | Tier 1: AWS EKS 1.37 (Single GPU) | Tier 2: AWS EKS 1.37 (Multi-GPU) |
 |---|---|---|---|
-| **Cost** | **\$0** | ~\$0.53/hr GPU (+ ~\$0.32/hr EKS/`2x t3.large`/NAT) | ~\$3.91–\$4.60/hr GPU (+ ~\$0.32/hr EKS/`2x t3.large`/NAT) |
-| **Deployment Model** | Local Docker Compose | **GitHub Actions OIDC** (recommended) or local CLI | **GitHub Actions OIDC** (recommended) or local CLI |
-| **LLM Inference Engine** | Simulated (`mock_vllm.py`) | **vLLM `v0.35.0`** (`Qwen2.5-1.5B`, FP16, `TP=1`) | **vLLM `v0.35.0`** (`Qwen2.5-7B`, `TP=4`, NCCL + `mp`) |
-| **LiteLLM Gateway + Redis** | `v1.114.2` + Redis `8.6.10` | `v1.114.2` (2 replicas, HPA, PDB) + Redis `8.6.10` | `v1.114.2` (2 replicas, HPA, PDB) + Redis `8.6.10` |
-| **Observability (LGTM)** | Prometheus `v3.17.0`, Grafana `13.4.0`, Loki `3.7.11`, Tempo `2.10.11` | LGTM + Promtail `3.6.11` + Alertmanager `v0.35.1` | LGTM + Promtail `3.6.11` + Alertmanager `v0.35.1` |
-| **GPU Telemetry (DCGM)** | Simulated 4-GPU curves | **NVIDIA DCGM Exporter `4.10.0`** (`1x T4`) | **NVIDIA DCGM Exporter `4.10.0`** (`4x T4` or `4x L4`) |
-| **GitOps & Add-ons** | Not included | Argo CD (Sync Waves `-2 -> -1 -> 0`), KEDA `2.21.2`, Metrics Server `3.14.0`, NVIDIA Device Plugin `0.20.2` | Same as Tier 1 |
-| **KV-Aware Router** | Not included | `inference-router` (prefix + queue-aware) | `inference-router` (prefix + queue-aware) |
-| **Security & Eval Gate** | Prompt redaction only | Private EKS API, zero-SSH SSM bastion, non-root `UID 10001`, NetworkPolicies, `PostSync` eval gate | Same as Tier 1 |
-| **Multi-GPU / Precision** | Not included | Single GPU (`FP16`) | `TP=4` on T4 (`FP16`) or L4 (`BF16` + `FP8` KV + FA-2) |
-| **Interactive Lab UI** | `http://127.0.0.1:8787` | Live load + live Prometheus KPIs + Loki pod logs | Live load + live Prometheus KPIs + Loki pod logs |
+| Cost | $0 | ~$0.53/hr GPU (+ ~$0.32/hr EKS, 2x t3.large, NAT) | ~$3.91-$4.60/hr GPU (+ ~$0.32/hr base) |
+| Deployment | Docker Compose | Terraform + Argo CD (local CLI or GitHub OIDC) | Same as Tier 1 |
+| Serving engine | Mock (`mock_vllm.py`) | vLLM `v0.35.0` (`Qwen2.5-1.5B` or `7B-AWQ`, `TP=1`) | vLLM `v0.35.0` (`7B`, `32B-AWQ`, `72B-AWQ`, `TP=4`, NCCL + `mp`) |
+| Gateway and cache | LiteLLM `v1.114.2` + Redis `8.6.10` | LiteLLM `v1.114.2` (HPA, PDB) + Redis `8.6.10` | Same as Tier 1 |
+| Routing | Direct | `inference-router` or Envoy Gateway `v1.8.1` + GAIE `v1.3.1` (`vllm-epp`) | Same as Tier 1 |
+| Observability | Prometheus `v3.17.0`, Grafana `13.4.0`, Loki `3.7.11`, Tempo `2.10.11` | LGTM + Promtail `3.6.11` + Alertmanager `v0.35.1` + DCGM `4.10.0` | Same as Tier 1 |
+| Cluster add-ons | None | Argo CD, KEDA `2.21.2`, Kyverno, ESO, Metrics Server, NVIDIA Device Plugin | Same as Tier 1 |
+| Security and checks | Prompt redaction | Private EKS API, SSM bastion, non-root `UID 10001`, NetworkPolicies, Kyverno, `PostSync` eval gate | Same as Tier 1 |
+| Lab UI | `http://127.0.0.1:8787` | Live load + Prometheus metrics + Loki logs | Same as Tier 1 |
 
----
+## EKS benchmark summary (us-east-2)
 
-## Live 6-Rung Benchmark & Autoscaling Results (AWS EKS `1.37`, `us-east-2`)
+Six configurations were tested on AWS EKS 1.37 (`1x T4` single-GPU, `4x L4 TP=4` up to 72B AWQ, and multi-node `2x T4 DP=2` behind Envoy Gateway + GAIE `v1.3.1` `vllm-epp`). All raw JSON outputs, charts, Grafana screenshots, and metric definitions are in [benchmarks/README.md](benchmarks/README.md).
 
-Measured end-to-end across **6 live AWS EKS configurations** (`1× T4` → `4× L4 TP=4` → **Multi-Node `2× T4 DP=2` + `llm-d` GAIE `v1.3.1`**) with **100% green Prometheus scrape targets (`26/26`–`32/32 UP`) and `0` firing alerts** (all JSON artifacts, SVG charts, row-aligned Grafana screenshots & Plain-English Metrics Glossary in [benchmarks/README.md](benchmarks/README.md)):
+| Run | Model and precision | Hardware and parallelism | Peak decode (tok/s) | Cost at 100% util ($/1M) | Notes |
+|---|---|---|---:|---:|---|
+| 1 | `Qwen2.5-1.5B-Instruct` (FP16) | `1x T4` (`g4dn.xlarge`, `TP=1`) | 776.4 | $0.19 | `c=4` met SLO (`TTFT p95 199ms`, `ITL p95 22.5ms`); 7.6x RAG TTFT p95 speedup ([details](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/README.md)) |
+| 2 | `Qwen2.5-7B-Instruct-AWQ` (4-bit) | `1x T4` (`g4dn.xlarge`, `TP=1`) | 425.5 | $0.34 | Eval gate 80% pass; 25.3x RAG TTFT p50 speedup ([details](benchmarks/runs/qwen2.5-7b-awq-1x-t4/README.md)) |
+| 3 | `Qwen2.5-7B-Instruct` (BF16) | `4x L4` (`g6.12xlarge`, `TP=4`) | 793.6 | $1.61 | 9,404 tok/s prefill; eval gate caught uncalibrated FP8 KV corruption (40% -> 80% on BF16 KV) ([details](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
+| 4 | `Qwen2.5-32B-Instruct-AWQ` (4-bit) | `4x L4` (`g6.12xlarge`, `TP=4`) | 446.9 | $2.86 | Eval gate 5/5 pass; `c=4` 100% SLO goodput (`ITL p95 35ms`); 19.5x RAG p50 ([details](benchmarks/runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)) |
+| 5 | `Qwen2.5-72B-Instruct-AWQ` (4-bit) | `4x L4` (`g6.12xlarge`, `TP=4`) | 182.0 | $7.02 | Eval gate 5/5 pass; `c=1` 20.1 tok/s (`47.2ms` ITL); 28.1x RAG p50 ([details](benchmarks/runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)) |
+| 6 | `Qwen2.5-1.5B-Instruct` (FP16) | `2x T4` multi-node (`2x g4dn.xlarge`, `DP=2`, `llm-d`) | 713.4 | $0.41 | 49.7% / 50.3% token split across 2 GPU nodes via `vllm-epp` `ext_proc`; RAG goodput 0% -> 73.4% ([details](benchmarks/runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)) |
 
-| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Observed Behavior |
-|---|---:|---:|---:|---:|---|
-| **Max SLO Concurrency (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
-| **Steady Batching Peak (`c=24`)** | **776.4** | 1371 / 2529 ms | 86.9 ms | **$0.19** | **12.7×** throughput vs `c=1`, **92%** lower cost/token |
-| **Prefill Storm (`c=48`) + Burst (`c=60`)** | 226.9 | 4432 / 9663 ms | 414.5 ms | $0.64 | `1,784` clean `HTTP 429` sheds, **`0` 5xx / `0` OOM / `0` preemptions** |
-| **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |
-| **Live Autoscaling & GPU Saturation** | **4,454** prefill / **729** decode | `100%` SM / `100%` Mem BW | `73 W` / `47 °C` | **26/26 UP · 0 alerts** | LiteLLM HPA **`2 → 6`**, KEDA **`vllm` `1 → 2`** (`queue=19`) |
-| **Rung 2: `Qwen2.5-7B-AWQ` (4-bit, `1× T4`)** | **425.5** peak (`154` @ `c=4`) | 6531 → **258 ms** (p50 RAG) | **30.0 ms** (`c=4`) | **$0.34** (`$0.95` @ `c=4`) | Eval **PASS (80%)**, **25.3×** faster RAG TTFT p50 ([Full Pack →](benchmarks/runs/qwen2.5-7b-awq-1x-t4/README.md)) |
-| **Rung 3: `Qwen2.5-7B` BF16 (`4× L4`, `TP=4`)** | **793.6** peak (`9,404` prefill) | 4169 → **729 ms** (p95 RAG) | **16.9 ms** (`c=1`) | **$1.61** (`$3.75` @ `c=8`) | 4-GPU NCCL lockstep, HPA **`2→7`**, Eval caught FP8 KV bug ([Full Pack →](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
-| **Rung 4: `Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** | **446.9** peak (`132` @ `c=4`) | 4362 → **224 ms** (p50 RAG) | **35.0 ms** (`c=4`) | **$2.86** (`$9.65` @ `c=4`) | Eval **PASS (`100%` 5/5)**, **19.5×** RAG TTFT p50, KEDA **`1→2`** ([Full Pack →](benchmarks/runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)) |
-| **Rung 5: `Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** | **182.0** peak (`20.1` @ `c=1`) | 8774 → **312 ms** (p50 RAG) | **47.2 ms** (`c=1` roofline) | **$7.02** (`-89%` vs `c=1`) | Eval **PASS (`100%` 5/5)**, **28.1×** RAG TTFT p50, HPA **`7/8`**, **27/27 UP** ([Full Pack →](benchmarks/runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)) |
-| **Bonus Rung 6: Multi-Node `2× T4` (`DP=2`) + `llm-d` GAIE `v1`** | **713.4** peak (**`+87%`** burst) | **324 ms** (`c=6`, `2.4×` faster) | **23.2 ms** (`c=24`, `3.7×` lower) | **$0.41** (`$1.052/hr` fleet) | **49.7%/50.3%** split across 2 GPU nodes (`vllm-epp` `ext_proc`), **73.4%** RAG Goodput, **32/32 UP** ([Full Pack →](benchmarks/runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)) |
+![Throughput vs ITL](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
 
-![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
+<details>
+<summary>Sample Grafana screenshots (Run 1: Qwen2.5-1.5B on 1x T4)</summary>
 
-<details open>
-<summary><strong>Live Cluster Screenshots — Small Model Baseline (<code>Qwen2.5-1.5B</code> FP16 on <code>1× T4</code>)</strong></summary>
+#### Scrape targets and alerts (26/26 up, 0 firing)
+![Grafana scrape targets and alerts](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-platform-health-all-green.png)
 
-#### Platform Health — 26/26 Scrape Targets `UP` (100% Green) & `0` Active Firing Alerts
-![Grafana All Platform Scrape Targets UP and Zero Alerts](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-platform-health-all-green.png)
+#### vLLM metrics (TTFT, ITL, throughput, KV cache, prefix cache)
+![Grafana vLLM dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-dashboard.png)
 
-#### Grafana — vLLM Inference (TTFT, ITL/TPOT, 4.5K tok/s Prefill, KV Cache & Prefix Cache Hit Rate)
-![Grafana vLLM Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-dashboard.png)
+#### Token cost estimate and autoscaling (HPA 2 to 6, KEDA 1 to 2)
+![Grafana cost and autoscaling](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-finops-and-autoscaling.png)
 
-#### Grafana — FinOps (`$/1M` Tokens Unit Economics, `$0.526/hr` Burn Rate) & 3-Layer Autoscaling (HPA `2→6`, KEDA `1→2`)
-![Grafana vLLM FinOps and Autoscaling](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-finops-and-autoscaling.png)
+#### Request latency breakdown and outcomes (0 preemptions)
+![Grafana latency breakdown](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-latency-and-outcomes.png)
 
-#### Grafana — E2E Stage Breakdown (Queue vs. Prefill vs. Decode) & Request Outcomes (`0` Preemptions)
-![Grafana vLLM E2E Latency and Outcomes](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-latency-and-outcomes.png)
+#### NVIDIA DCGM GPU metrics (SM util, memory bandwidth, VRAM, power, temp)
+![Grafana DCGM dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-gpu-dcgm-dashboard.png)
 
-#### Grafana — NVIDIA DCGM GPU Telemetry (100% SM Compute & Mem BW, 12.3 GiB VRAM, 73 W T4 Power & Temp)
-![Grafana DCGM GPU Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-gpu-dcgm-dashboard.png)
-
-#### Interactive Inference Learning Lab UI (Live EKS Load Streaming)
-![Inference Learning Lab UI](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/lab-ui-live-load.png)
+#### Lab UI
+![Inference Lab UI](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/lab-ui-live-load.png)
 
 </details>
+
+## Known limitations and notes
+
+- Single-AZ NAT gateway by default to keep lab AWS costs down; change `single_nat_gateway` in Terraform if you need multi-AZ egress redundancy.
+- Local Terraform state is used when running `cli.py eks-up` from a laptop unless an S3 backend is configured.
+- NVIDIA T4 (SM 7.5) does not support FlashAttention-2 or native BF16, so T4 profiles run FP16 (`--dtype half`) and AWQ 4-bit.
+- Uncalibrated `--kv-cache-dtype fp8` degraded `Qwen2.5-7B-Instruct` eval accuracy from 80% to 40% on L4, so `values-eks-multi-gpu-l4.yaml` uses native BF16 KV cache.
+- Vanilla Envoy Gateway `v1.8.1` does not resolve `InferencePool` directly inside `HTTPRoute` without the AI Gateway extension server, so `values-eks-llmd.yaml` routes `HTTPRoute` to `vllm-api:8000` and attaches `vllm-epp:9002` via `EnvoyExtensionPolicy` (`ext_proc`) while keeping `InferencePool` `v1` reconciled by `vllm-epp`.
+- Clusters are ephemeral and torn down with `cli.py eks-down` after testing; Grafana/Loki/Tempo use in-cluster storage rather than S3/managed backends by default.
 
 ---
 
