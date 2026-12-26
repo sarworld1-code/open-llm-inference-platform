@@ -1,6 +1,11 @@
 PYTHON ?= python3
+MODEL ?= lab-qwen-1.5b
+URL ?= http://127.0.0.1:4000/v1
+SLO_TTFT_MS ?= 500
+SLO_ITL_MS ?= 50
+MIN_SCORE ?= 0.60
 
-.PHONY: help doctor local-up local-down lab load verify eks-init eks-up eks-down validate test
+.PHONY: help doctor local-up local-down lab load verify eks-init eks-up eks-down validate test bench-guidellm bench-lm-eval
 
 help:
 	@echo "Open LLM Inference Platform"
@@ -20,6 +25,8 @@ help:
 	@echo "    make doctor        Check local & AWS prerequisites with install links"
 	@echo "    make validate      Lint Helm charts, check Terraform formatting, verify Python syntax"
 	@echo "    make test          Run pytest unit tests"
+	@echo "    make bench-guidellm Run GuideLLM sweep + TTFT/ITL SLO gate against $(URL)"
+	@echo "    make bench-lm-eval  Run lm-eval accuracy gate (GSM8K) against $(URL)"
 
 doctor:
 	$(PYTHON) cli.py doctor
@@ -53,3 +60,9 @@ validate:
 
 test:
 	$(PYTHON) -m pytest -q
+
+bench-guidellm:
+	$(PYTHON) benchmarks/run_guidellm.py --url $(URL) --model $(MODEL) --slo-ttft-ms $(SLO_TTFT_MS) --slo-itl-ms $(SLO_ITL_MS)
+
+bench-lm-eval:
+	$(PYTHON) benchmarks/run_lm_eval.py --url $(URL) --model $(MODEL) --tasks gsm8k --limit 50 --min-score $(MIN_SCORE)
