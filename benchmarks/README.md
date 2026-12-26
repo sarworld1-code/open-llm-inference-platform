@@ -12,7 +12,7 @@ benchmarks/
 ├── capture_telemetry.py                   # Live Prometheus/DCGM/vLLM/KEDA/HPA telemetry snapshotter
 ├── kv_capacity_planner.py                 # GQA-aware KV-cache VRAM & TP vs. DP capacity calculator
 ├── render_report.py                       # Generates Markdown tables & SVG Pareto charts from results/*.json
-├── run_guidellm.py                        # Wrapper for GuideLLM (vLLM / llm-d industry-standard sweeps)
+├── run_guidellm.py                        # Wrapper for GuideLLM (vLLM / llm-d benchmark sweeps)
 ├── run_lm_eval.py                         # Wrapper for EleutherAI lm-evaluation-harness (GSM8K / MMLU)
 └── runs/
     └── qwen2.5-1.5b-fp16-1x-t4/           # Tier 1 Small Model Baseline (LIVE VERIFIED)

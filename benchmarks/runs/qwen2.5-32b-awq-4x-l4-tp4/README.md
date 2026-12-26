@@ -68,7 +68,7 @@ Captured directly from Prometheus ([eks-l4-32b-awq-telemetry-snapshot.json](resu
 
 ## 6. What These Results Mean (`32B AWQ` vs. `7B BF16` on the Exact Same `4× L4`)
 
-1. **Where `TP=4` on `4× L4` Actually Shines:** Unlike `7B` (which fits on 1 L4), **`Qwen2.5-32B-AWQ`** (~19.3 GiB weights) genuinely requires multi-GPU sharding for production KV headroom. On the exact same `$4.60/hr` `g6.12xlarge`, `32B` hit **`5/5 (100%)` Eval Gate accuracy** (vs `80%` on 7B and `60%` on 1.5B) while still streaming **`38–40 tok/s` per user (`c=1..4`) at `100%` SLO goodput** and **`446.9 tok/s` (`$2.86/1M`)** at batch peak.
+1. **Where `TP=4` on `4× L4` Is Required:** Unlike `7B` (which fits on 1 L4), **`Qwen2.5-32B-AWQ`** (~19.3 GiB weights) requires multi-GPU sharding to leave KV-cache headroom. On the exact same `$4.60/hr` `g6.12xlarge`, `32B` hit **`5/5 (100%)` Eval Gate accuracy** (vs `80%` on 7B and `60%` on 1.5B) while still streaming **`38–40 tok/s` per user (`c=1..4`) at `100%` SLO goodput** and **`446.9 tok/s` (`$2.86/1M`)** at batch peak.
 2. **Prefix Caching Is Mandatory for 32B RAG:** Unique ~1.8k-tok RAG prompts on 32B cost **`$24.49/1M`** (`4.4s` TTFT p50); enabling shared-prefix caching (`91.7%` hit rate) cut `TTFT p50` by **`19.5×`** (`4,362 → 224 ms`), tripled throughput (`52 → 158 tok/s`), and slashed cost **67%** to **`$8.10/1M`**.
 
 ## 7. Pareto & Scaling Charts (`charts/`)

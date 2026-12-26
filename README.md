@@ -137,7 +137,7 @@ Deploys a **strictly private EKS `1.37` cluster** (`endpoint_public_access = fal
   - Optional (only for Option B local CLI deploys): [Terraform `>= 1.6`](https://developer.hashicorp.com/terraform/install), [kubectl](https://kubernetes.io/docs/tasks/tools/), [Helm](https://helm.sh/docs/intro/install/)
 - **Preflight:** `python cli.py doctor --tier eks`
 
-### Deploy & Verify (GitHub Actions OIDC — Standard Production Path)
+### Deploy & Verify (GitHub Actions OIDC)
 
 1. **Complete one-time bootstrap:** Follow **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** to configure:
    - GitHub Environment: **`aws-prod`**
@@ -329,7 +329,7 @@ Use an **Internal AWS Application Load Balancer (ALB)** reachable only over your
    - Move Grafana's admin password into **`grafana.existingSecret`** (AWS Secrets Manager / ESO).
    - Wire corporate SSO/OIDC (Okta, Microsoft Entra ID, Google Workspace) into Grafana and keep `endpoint_public_access = false`.
 
-### Mode 4 — Expose to the Public Internet (External Customers / Production API)
+### Mode 4 — Expose to the Public Internet (External Traffic)
 Route traffic through:
 `Public Internet -> Route 53 -> AWS WAF v2 (rate limiting + managed rules) -> Internet-Facing ALB (ACM TLS 1.3) -> LiteLLM Gateway (ClusterIP) -> KV-Aware Router -> vLLM`
 
@@ -374,7 +374,7 @@ Route traffic through:
 
 ---
 
-## What Is Left for External Always-On Production
+## Optional Hardening for Always-On External Traffic
 
 The stack runs end-to-end as-is for private/internal serving and learning. Before serving external customer traffic 24/7, add these org-specific layers (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
 
@@ -425,7 +425,7 @@ Choose the option that matches your security posture:
   ```
   *(Or GitHub **Settings -> Danger Zone -> Change repository visibility**.)*
 
-- **Option 2 — Private Fork with GitHub App + AWS Secrets Manager + ESO (Enterprise Gold Standard):**
+- **Option 2 — Private Fork with GitHub App + AWS Secrets Manager + ESO:**
   Not tied to any human account, scoped read-only per repo, and auto-mints 1-hour installation tokens. Create a read-only **GitHub App** (`Contents: Read`) installed on your fork, store its private key in AWS Secrets Manager, and sync it via External Secrets Operator into an Argo CD repository Secret:
   ```yaml
   apiVersion: v1
@@ -473,7 +473,7 @@ aws eks update-kubeconfig --name open-llm-prod --region us-east-2
 ## Learning Path, Benchmarks & ADRs
 
 - **[benchmarks/README.md](benchmarks/README.md)** — Staged SSE load testing, SLO-constrained goodput, GQA KV-cache capacity planner, SVG Pareto report generator, and live benchmark results/screenshots.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Production design decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Architecture decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
 - **[docs/TIER_0_GUIDE.md](docs/TIER_0_GUIDE.md)** — Beginner-friendly walkthrough of Tier 0, LLM inference fundamentals, and links to external handbooks ([Modular Handbook](https://handbook.modular.com/), NVIDIA, Anyscale, vLLM, PagedAttention).
 - **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** — From-scratch AWS account authentication, KMS S3 state + OIDC bootstrap, GitHub Environment wiring, and GPU quota requests.
 - **[docs/LEARNING_PATH.md](docs/LEARNING_PATH.md)** — Stage 1–3 hands-on drills + official references (vLLM, FlashAttention-2, NCCL, DCGM, `llm-d`, GAIE, KEDA, Argo CD, LiteLLM).

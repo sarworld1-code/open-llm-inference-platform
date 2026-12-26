@@ -25,9 +25,9 @@ Every LLM request goes through **two completely different physical phases** on a
 
 ## 2. What Tier 0 Runs on Your Laptop (`local/docker-compose.yml`)
 
-When you run `python cli.py local-up`, Docker starts a complete local mirror of a production LLM serving stack:
+When you run `python cli.py local-up`, Docker starts a local mirror of the Kubernetes LLM serving stack:
 
-| Service | Local Address | Role in Production |
+| Service | Local Address | Role in the Stack |
 |---|---|---|
 | **`litellm` + `redis`** | `http://127.0.0.1:4000` | **AI API Gateway** (like Kong/Envoy for LLMs): enforces API keys (`sk-local-dev-key`), per-key RPM/TPM rate limits in Redis, and sends OpenTelemetry traces to Tempo with **raw prompts redacted** (`turn_off_message_logging: true`). |
 | **`mock-vllm`** | `http://127.0.0.1:18000` | **OpenAI-compatible vLLM simulator** (`local/mock_vllm.py`): runs on CPU at \$0 while reproducing real streaming SSE tokens, prefill TTFT proportional to prompt size, prefix-cache hits, decode ITL, `max_model_len=4096` HTTP 400 validation, and real vLLM + 4-GPU DCGM Prometheus metrics. |
@@ -74,12 +74,12 @@ When you run `python cli.py local-up`, Docker starts a complete local mirror of 
 - **Learn deeper:** [vLLM Automatic Prefix Caching Docs](https://docs.vllm.ai/en/latest/features/automatic_prefix_caching.html)
 
 ### Scenario 4 — PagedAttention, KV Cache Pressure & Queueing
-- **Concept:** Each active request stores Key/Value tensors for every token in its prompt + output. **PagedAttention** splits KV memory into fixed-size blocks (like OS virtual memory pages) to eliminate fragmentation. When concurrency and prompt lengths push KV cache toward 100%, new requests must **queue** (`Waiting`), spiking `TTFT p95` — which is why production clusters autoscale on **KV % & Waiting Queue** (via KEDA), never CPU %.
+- **Concept:** Each active request stores Key/Value tensors for every token in its prompt + output. **PagedAttention** splits KV memory into fixed-size blocks (like OS virtual memory pages) to eliminate fragmentation. When concurrency and prompt lengths push KV cache toward 100%, new requests must **queue** (`Waiting`), spiking `TTFT p95` — which is why GPU clusters autoscale on **KV % & Waiting Queue** (via KEDA), never CPU %.
 - **What to observe:** Run `c=28` with unique `32`-chunk prompts. Watch **KV Cache Usage %** and **Active / Queued** rise in the KPI strip and Grafana **vLLM Dashboard**, and observe `TTFT p95` diverge from `TTFT p50`.
 - **Learn deeper:** [PagedAttention Paper (SOSP '23)](https://arxiv.org/abs/2309.06180) · [KEDA Prometheus Scaler](https://keda.sh/docs/latest/scalers/prometheus/)
 
 ### Scenario 5 — Oversized Context Guardrail (`max_model_len` -> HTTP 400)
-- **Concept:** A single user sending a prompt larger than the engine's `max_model_len` (`4096` tokens here) would exhaust KV cache memory or crash workers with CUDA OOM if unchecked. Production engines reject oversized inputs immediately with **HTTP 400**.
+- **Concept:** A single user sending a prompt larger than the engine's `max_model_len` (`4096` tokens here) would exhaust KV cache memory or crash workers with CUDA OOM if unchecked. vLLM rejects oversized inputs immediately with **HTTP 400**.
 - **What to observe:** Run `60` chunks + `256` max tokens (`> 4096` total tokens). In **Live Load Log**, confirm fast **`sample_err=HTTP 400`** rejections with zero HTTP 500s, zero timeouts, and healthy containers.
 - **Learn deeper:** [LiteLLM Proxy & Guardrails](https://docs.litellm.ai/docs/simple_proxy)
 

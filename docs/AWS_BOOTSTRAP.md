@@ -72,7 +72,7 @@ Follow this one-time setup before deploying Tier 1 or Tier 2 through **GitHub Ac
 - **Chicken-and-egg:** GitHub Actions cannot authenticate to AWS until the **GitHub OIDC IAM role** exists, and Terraform cannot store remote state in S3 until the **S3 state bucket** exists. Running `infra/aws/bootstrap` **once from your laptop** creates those prerequisites so every future EKS deployment runs cleanly in CI/CD with remote S3 state.
 - **Bootstrap state file:** `infra/aws/bootstrap` writes a local `terraform.tfstate` file that is **gitignored**. You only run this once per AWS account; the EKS cluster itself (`infra/aws/`) stores its state remotely in the S3 bucket created here.
 
-### What it creates (production-hardened defaults)
+### What it creates (default configuration)
 - **Customer-managed KMS key** (`enable_key_rotation = true`) + private, versioned, ACL-disabled, **TLS-only S3 bucket** (`<project_prefix>-<account>-<region>-tfstate`) for remote Terraform state.
 - **GitHub Actions OIDC Provider + least-privilege IAM role** (`<project_prefix>-github-terraform`) locked strictly to **`environment:aws-prod`** (supports both legacy and immutable-ID GitHub OIDC `sub` claims), 1-hour max session duration, zero static AWS keys, and explicit `Deny` on `iam:CreateUser`, `iam:CreateAccessKey`, `iam:CreateLoginProfile`, `organizations:*`, `account:*`, and CloudTrail tampering.
 - **Optional AWS Monthly Cost Budget** email alert (default \$50/mo, created when `budget_alert_email` is set).
@@ -137,7 +137,7 @@ cd ..\..\..
      2. **Settings -> Secrets and variables -> Actions -> Secrets -> New repository secret:**
         - **`AWS_ROLE_ARN`** = `<ROLE_ARN from Step 2>`
         - *(Optional)* **`GATEWAY_API_KEY`** = custom LiteLLM master API key (defaults to `sk-local-dev-key` if omitted)
-        - *(Optional — Private forks only)* **`ARGOCD_REPO_TOKEN`** = fine-grained GitHub PAT (`Contents: Read`) so the workflow auto-creates `argocd/repo-open-llm`. For enterprise production, prefer a **GitHub App + AWS Secrets Manager + ESO** — see [README.md -> Troubleshooting](../README.md#argo-cd-llm--observability-show-sync-status--unknown-no-pods).
+        - *(Optional — Private forks only)* **`ARGOCD_REPO_TOKEN`** = fine-grained GitHub PAT (`Contents: Read`) so the workflow auto-creates `argocd/repo-open-llm`. Alternatively, use a **GitHub App + AWS Secrets Manager + ESO** — see [README.md -> Troubleshooting](../README.md#argo-cd-llm--observability-show-sync-status--unknown-no-pods).
      3. **Settings -> Secrets and variables -> Actions -> Variables -> New repository variable:**
         - **`TF_STATE_BUCKET`** = `<STATE_BUCKET from Step 2>`
         - *(Optional)* **`AWS_REGION`** (default `us-east-2`), **`CLUSTER_NAME`** (default `open-llm-prod`)

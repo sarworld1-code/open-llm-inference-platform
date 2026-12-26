@@ -9,7 +9,7 @@ Follow these stages in order — every concept maps directly to a live scenario 
 4. **Automatic Prefix Caching:** Measure how shared system prompts / RAG contexts reuse KV blocks and cut TTFT 2–4×.
 5. **Context-Length Guardrails (`maxModelLen`):** Verify why oversized requests must fail fast with HTTP 400 before triggering CUDA OOM.
 
-## Stage 2 — Production Platform & GitOps (Tier 1 Single GPU on EKS)
+## Stage 2 — Kubernetes & GitOps (Tier 1 Single GPU on EKS)
 1. **Argo CD Sync Waves (`-2 -> -1 -> 0`):** NVIDIA device plugin + KEDA + metrics-server -> Observability (LGTM + DCGM) -> LLM serving stack + `PostSync` eval gate.
 2. **LLM-Aware Autoscaling:** Scale `vllm` via KEDA on `vllm:num_requests_waiting` & `vllm:gpu_cache_usage_perc` (never CPU %), while HPA scales `litellm` on CPU.
 3. **Gateway & Privacy Telemetry:** LiteLLM virtual keys, Redis RPM/TPM rate limiting, and OpenTelemetry traces to Grafana Tempo with `turn_off_message_logging: true`.
