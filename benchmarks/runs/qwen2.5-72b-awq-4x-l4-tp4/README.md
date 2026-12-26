@@ -1,4 +1,4 @@
-# Rung 5 (Frontier `72B` Multi-GPU `TP=4` Mandatory): `Qwen/Qwen2.5-72B-Instruct-AWQ` (AWQ 4-bit, `4× NVIDIA L4 96 GB`)
+# Rung 5 (`72B` Dense, Multi-GPU `TP=4` Mandatory): `Qwen/Qwen2.5-72B-Instruct-AWQ` (AWQ 4-bit, `4× NVIDIA L4 96 GB`)
 
 ## Test Conditions & Parallelism Topology
 
@@ -17,7 +17,7 @@
 
 ---
 
-## 1. Executive Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
+## 1. Benchmark Results Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (`ITL<=50ms`) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|

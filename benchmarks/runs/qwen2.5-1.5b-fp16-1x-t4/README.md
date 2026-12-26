@@ -16,7 +16,7 @@
 
 ---
 
-## 1. Executive Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
+## 1. Benchmark Results Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|

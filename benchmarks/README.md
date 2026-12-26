@@ -26,16 +26,16 @@ benchmarks/
 
 ## Cross-Model Benchmark Ladder (Small → Largest)
 
-| Rung & Model | GPU Topology | Parallelism & Precision | Interactive Sweet Spot (`100%` Goodput) | Peak Throughput (`$/1M` @100%) | Prefix-Cache Speedup (TTFT p95) | Autoscaling & Health | Evidence Pack |
+| Rung & Model | GPU Topology | Parallelism & Precision | Max SLO Concurrency (`~100%` Goodput) | Peak Throughput (`$/1M` @100%) | Prefix-Cache Speedup (TTFT p95) | Autoscaling & Health | Evidence Pack |
 |---|---|---|---|---|---|---|---|
 | **1. `Qwen2.5-1.5B-Instruct`** *(Small)* | **Single-GPU** (`1× T4 16 GB`, `g4dn.xlarge`, `$0.526/hr`) | `TP=1, PP=1, DP=1` · **FP16** | `c=4`: `229 tok/s`, `TTFT p95 199ms`, `ITL p95 22.5ms` | **`776.4 tok/s`** (**`$0.19/1M`**) | **7.6×** (`2,994 → 396ms`) | HPA `2→6`, KEDA `1→2`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-1.5b-fp16-1x-t4/README.md)** |
 | **2. `Qwen2.5-7B-Instruct-AWQ`** *(Quantized 7B)* | **Single-GPU** (`1× T4 16 GB`, `g4dn.xlarge`, `$0.526/hr`) | `TP=1, PP=1, DP=1` · **AWQ 4-bit** + FP16 KV | `c=4`: `154 tok/s`, `TTFT p95 305ms`, `ITL p95 30.0ms` | **`425.5 tok/s`** (**`$0.34/1M`**) | **25.3×** p50 (`6,531 → 258ms`) | Eval **PASS (80%)**, HPA `6/6`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-7b-awq-1x-t4/README.md)** |
 | **3. `Qwen2.5-7B-Instruct`** *(Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (NCCL + `mp`) · **BF16 + FA-2** | `c=8`: `341 tok/s`, `TTFT p95 444ms`, `ITL p95 35.3ms` (`96.8%`) | **`793.6 tok/s`** (**`$1.61/1M`**) | **5.7×** p95 (`4,169 → 729ms`) | Eval caught FP8 KV bug (`40%→80%`), HPA `2→7`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)** |
 | **4. `Qwen2.5-32B-Instruct-AWQ`** *(True Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=4`: `132 tok/s`, `TTFT p95 390ms`, `ITL p95 35.0ms` (`100%`) | **`446.9 tok/s`** (**`$2.86/1M`**) | **19.5×** p50 (`4,362 → 224ms`) | Eval **PASS (100% 5/5)**, HPA `6/8`, KEDA `1→2`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)** |
-| **5. `Qwen2.5-72B-Instruct-AWQ`** *(Frontier `72B` `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=1`: `20.1 tok/s`, `47.2ms` ITL (within 7% of GDDR6 roofline) | **`182.0 tok/s`** (**`$7.02/1M`**) | **28.1×** p50 (`8,774 → 312ms`) | Eval **PASS (100% 5/5)**, HPA `7/8`, KEDA `1→2`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)** |
+| **5. `Qwen2.5-72B-Instruct-AWQ`** *(`72B` Dense, `TP=4` Mandatory)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=1`: `20.1 tok/s`, `47.2ms` ITL (within 7% of GDDR6 roofline) | **`182.0 tok/s`** (**`$7.02/1M`**) | **28.1×** p50 (`8,774 → 312ms`) | Eval **PASS (100% 5/5)**, HPA `7/8`, KEDA `1→2`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)** |
 | **6. `Qwen2.5-1.5B-Instruct`** *(Bonus: Multi-Node + `llm-d` GAIE `v1`)* | **Multi-GPU Multi-Node** (`2× T4 32 GB`, `2× g4dn.xlarge`, `$1.052/hr`) | **`TP=1, PP=1, DP=2`** (Envoy Gateway + GAIE `v1.3.1` `vllm-epp` `ext_proc`) · **FP16** | `c=6`: `347 tok/s`, `98.8%` (`100%` cooldown), `TTFT p95 324ms` | **`713.4 tok/s`** (**`$0.41/1M`**) | **4.9×** RAG Goodput (`0%→73.4%`, `3.6×` p50) | **49.7%/50.3%** split across 2 GPU nodes, HPA `2→6`, **32/32 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)** |
-| **7. `[TODO]` `Llama-3.1-405B` / `DeepSeek-V3/R1 (671B MoE)`** *(Large Frontier)* | **Single-Node `8× H100/H200`** (`p5.48xlarge` `640 GB` or `p5e.48xlarge` `1,128 GB` HBM3e, NVSwitch) | **`TP=8`** (dense) or **`DP=8 + EP=8`** (MoE) · **FP8** (`~405–671 GB` weights) | Target: `TTFT <= 500ms`, `ITL <= 35ms` | Target: `1,500–3,000+ tok/s` | Multi-node KV offload / prefix cache | **Requires:** AWS `P5`/`P5e` quota (`192` vCPU), Capacity Block, NVMe/FSx Lustre weight cache, NCCL NVLink | `TODO` (planned) |
-| **8. `[TODO]` `1T+` Parameter Frontier MoE** *(e.g., `Kimi-K2` 1T / 1T–2T MoE)* | **Multi-Node `16×–32× H200/B200`** (`2–3× p5e.48xlarge` = `2.2–3.4 TB` HBM3e, or `1× p6-b200.48xlarge` `1.44 TB` in FP4) | **Multi-Node Hybrid `TP=8 × PP=2` or `EP=16`** (`LWS` + `EFA/RDMA`) + **`llm-d` P/D Disagg (`NixlConnector`)** · **FP8 (`~1 TB`) / FP4 (`~500 GB`)** | Target: `TTFT <= 800ms`, `ITL <= 40ms` | Target: `2,000–5,000+ tok/s` (P/D disaggregated) | `llm-d` prefix-aware + KV transfer over EFA RDMA | **Requires:** `384+` vCPU `P5e`/`P6` Capacity Block, `3,200 Gbps` EFAv2/v3 + Cluster Placement Group, FSx Lustre (`10+ GB/s`), `LeaderWorkerSet` CRD (`values-eks-g4dn-lws-pp2.yaml` pattern), `pdDisagg.enabled=true` | `TODO` (planned) |
+| **7. `[TODO]` `Llama-3.1-405B` / `DeepSeek-V3/R1 (671B MoE)`** *(`405B` Dense / `671B` MoE)* | **Single-Node `8× H100/H200`** (`p5.48xlarge` `640 GB` or `p5e.48xlarge` `1,128 GB` HBM3e, NVSwitch) | **`TP=8`** (dense) or **`DP=8 + EP=8`** (MoE) · **FP8** (`~405–671 GB` weights) | Target: `TTFT <= 500ms`, `ITL <= 35ms` | Target: `1,500–3,000+ tok/s` | Multi-node KV offload / prefix cache | **Requires:** AWS `P5`/`P5e` quota (`192` vCPU), Capacity Block, NVMe/FSx Lustre weight cache, NCCL NVLink | `TODO` (planned) |
+| **8. `[TODO]` `1T+` Parameter MoE** *(e.g., `Kimi-K2` 1T / 1T–2T MoE)* | **Multi-Node `16×–32× H200/B200`** (`2–3× p5e.48xlarge` = `2.2–3.4 TB` HBM3e, or `1× p6-b200.48xlarge` `1.44 TB` in FP4) | **Multi-Node Hybrid `TP=8 × PP=2` or `EP=16`** (`LWS` + `EFA/RDMA`) + **`llm-d` P/D Disagg (`NixlConnector`)** · **FP8 (`~1 TB`) / FP4 (`~500 GB`)** | Target: `TTFT <= 800ms`, `ITL <= 40ms` | Target: `2,000–5,000+ tok/s` (P/D disaggregated) | `llm-d` prefix-aware + KV transfer over EFA RDMA | **Requires:** `384+` vCPU `P5e`/`P6` Capacity Block, `3,200 Gbps` EFAv2/v3 + Cluster Placement Group, FSx Lustre (`10+ GB/s`), `LeaderWorkerSet` CRD (`values-eks-g4dn-lws-pp2.yaml` pattern), `pdDisagg.enabled=true` | `TODO` (planned) |
 
 ### Side-by-Side Metric Comparison (All 6 Rungs at a Glance)
 
@@ -56,17 +56,17 @@ benchmarks/
 | **Autoscaling Observed** | HPA `2→6`, KEDA `1→2` | HPA `6/6` | HPA `2→7` | HPA `6/8`, KEDA `1→2` | HPA `7/8`, KEDA `1→2` | HPA `2→6`, **49.7%/50.3%** split |
 | **Prometheus Health** | `26/26 UP · 0 alerts` | `26/26 UP · 0 alerts` | `27/27 UP · 0 alerts` | `26/26 UP · 0 alerts` | `27/27 UP · 0 alerts` | **`32/32 UP · 0 alerts`** |
 
-**Decision Guide (When to Pick Each Topology):**
+**Topology Selection Notes:**
 - **Lowest cost (`$0.19–$0.34/1M`):** `1× T4` (`1.5B FP16` or `7B AWQ`) — ideal for high-volume classification, extraction, and routing.
 - **Best interactive tail latency & RAG Goodput under burst:** Multi-Node **`DP=2` + `llm-d` GAIE `v1`** (`2.4×` faster `c=6` TTFT p95, `4.9×` higher RAG SLO Goodput, `+87%` burst throughput over `1× T4`).
 - **Best quality-per-dollar for complex reasoning (`100%` Eval Gate):** **`Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** at `$2.86/1M` (`100%` goodput at `c=4`, `35ms` ITL).
-- **Maximum frontier capability on 4× L4:** **`Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** at `$7.02/1M` (`20.1 tok/s` `c=1`, `28.1×` RAG prefix speedup).
+- **Largest model fitting on `4× L4` (`96 GB`):** **`Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** at `$7.02/1M` (`20.1 tok/s` `c=1`, `28.1×` RAG prefix speedup).
 
 ---
 
-## Plain-English Metrics Glossary (How to Read These Benchmarks)
+## Metrics Glossary
 
-| Metric | Plain-English Meaning | What Good Looks Like |
+| Metric | Definition | Target SLO / Reference Range |
 |---|---|---|
 | **TTFT** (`ms`) | **Time To First Token** — wait time from hitting Send until the first token streams (Prefill + Queue wait). | `<= 500 ms` for interactive chat |
 | **ITL / TPOT** (`ms`) | **Inter-Token Latency** — gap between streamed tokens during Decode (`50 ms` = `20 tok/s` reading speed). | `<= 50 ms` (`15–35 ms` feels instant) |

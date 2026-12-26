@@ -1,6 +1,6 @@
 # Open LLM Inference Platform
 
-A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
+An **open-source Kubernetes LLM inference platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
 
 ---
 
@@ -22,13 +22,13 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
-## Live 6-Rung Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `us-east-2`)
+## Live 6-Rung Benchmark & Autoscaling Results (AWS EKS `1.37`, `us-east-2`)
 
 Measured end-to-end across **6 live AWS EKS configurations** (`1× T4` → `4× L4 TP=4` → **Multi-Node `2× T4 DP=2` + `llm-d` GAIE `v1.3.1`**) with **100% green Prometheus scrape targets (`26/26`–`32/32 UP`) and `0` firing alerts** (all JSON artifacts, SVG charts, row-aligned Grafana screenshots & Plain-English Metrics Glossary in [benchmarks/README.md](benchmarks/README.md)):
 
-| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
+| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Observed Behavior |
 |---|---:|---:|---:|---:|---|
-| **Interactive SLO Sweet Spot (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
+| **Max SLO Concurrency (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
 | **Steady Batching Peak (`c=24`)** | **776.4** | 1371 / 2529 ms | 86.9 ms | **$0.19** | **12.7×** throughput vs `c=1`, **92%** lower cost/token |
 | **Prefill Storm (`c=48`) + Burst (`c=60`)** | 226.9 | 4432 / 9663 ms | 414.5 ms | $0.64 | `1,784` clean `HTTP 429` sheds, **`0` 5xx / `0` OOM / `0` preemptions** |
 | **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |

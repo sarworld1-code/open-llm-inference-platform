@@ -17,7 +17,7 @@
 
 ---
 
-## 1. Executive Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
+## 1. Benchmark Results Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|
