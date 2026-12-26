@@ -1,6 +1,18 @@
-# Small Model Baseline: `Qwen/Qwen2.5-1.5B-Instruct` (FP16, `1× NVIDIA T4 16 GB`)
+# Rung 1 (Small Model Baseline): `Qwen/Qwen2.5-1.5B-Instruct` (FP16, Single-GPU `1× T4`)
 
-**Hardware & Stack:** AWS EKS `1.37` · `g4dn.xlarge` (`1× NVIDIA T4 16 GB`, `$0.526/hr`) · `vLLM v0.35.0` (`TP=1`, FP16, chunked prefill `1024`, prefix caching ON) · `LiteLLM v1.114.2` (HPA `2→6`) + `Redis 8.6.10` · KV-Aware Router · `KEDA 2.21.2` · `Kyverno 3.3.7` · `DCGM 4.10.0`.
+## Test Conditions & Parallelism Topology
+
+| Dimension | Configuration |
+|---|---|
+| **Model** | `Qwen/Qwen2.5-1.5B-Instruct` (1.54B params, GQA: 28 layers, 2 KV heads, `head_dim=128`) |
+| **GPU Topology** | **Single-GPU, Single-Node** (`1` GPU node, `1× NVIDIA T4 16 GB GDDR6`, Turing SM 7.5, PCIe) |
+| **AWS Instance & Rate** | `g4dn.xlarge` (`4 vCPU`, `16 GB RAM`, `$0.526/hr` On-Demand GPU node) on AWS EKS `1.37` |
+| **Parallelism** | **`TP=1, PP=1, DP=1`** (single-GPU executor; KEDA `ScaledObject` min=1, max=2) |
+| **Weight / KV Precision** | **FP16 (`--dtype half`)** weights (~3.0 GiB) · **FP16** KV cache (`28 KiB/token`) |
+| **vLLM Engine Settings** | `vLLM v0.35.0` · `maxModelLen=4096` · `gpuMemoryUtilization=0.85` · `maxNumSeqs=64` · Chunked Prefill ON (`maxNumBatchedTokens=1024`) · Automatic Prefix Caching ON |
+| **Gateway & Router** | `LiteLLM v1.114.2` (HPA `2→6`, `maxParallelRequests=24`, `rpm=600`, Redis `8.6.10`) → L7 KV-Aware Consistent-Hash Router (`inference-router`) |
+| **Helm Profile** | `charts/llm/values-eks-single-gpu.yaml` |
+| **SLO Definition** | Interactive Goodput = HTTP `200` AND `TTFT <= 500 ms` AND `ITL p95 <= 50 ms` |
 
 ---
 

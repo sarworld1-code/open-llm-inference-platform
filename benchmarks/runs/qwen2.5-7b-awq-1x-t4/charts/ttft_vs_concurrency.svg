@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" style="font-family:system-ui,-apple-system,sans-serif;background:#0f172a;border-radius:10px">
+<text x="380.0" y="28" fill="#f8fafc" font-size="15" font-weight="600" text-anchor="middle">Prefill Scaling: TTFT p95 vs Concurrency</text>
+<line x1="75" y1="52.0" x2="730" y2="52.0" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="56.0" fill="#94a3b8" font-size="11" text-anchor="end">20149</text>
+<line x1="75" y1="122.8" x2="730" y2="122.8" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="126.8" fill="#94a3b8" font-size="11" text-anchor="end">15112</text>
+<line x1="75" y1="193.5" x2="730" y2="193.5" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="197.5" fill="#94a3b8" font-size="11" text-anchor="end">10075</text>
+<line x1="75" y1="264.2" x2="730" y2="264.2" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="268.2" fill="#94a3b8" font-size="11" text-anchor="end">5037</text>
+<line x1="75" y1="335.0" x2="730" y2="335.0" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="339.0" fill="#94a3b8" font-size="11" text-anchor="end">0</text>
+<line x1="75.0" y1="52" x2="75.0" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="75.0" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">0</text>
+<line x1="238.8" y1="52" x2="238.8" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="238.8" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">12</text>
+<line x1="402.5" y1="52" x2="402.5" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="402.5" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">24</text>
+<line x1="566.2" y1="52" x2="566.2" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="566.2" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">35</text>
+<line x1="730.0" y1="52" x2="730.0" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="730.0" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">47</text>
+<line x1="75" y1="335" x2="730" y2="335" stroke="#475569" stroke-width="1.5"/>
+<line x1="75" y1="52" x2="75" y2="335" stroke="#475569" stroke-width="1.5"/>
+<text x="402.5" y="386" fill="#cbd5e1" font-size="12" text-anchor="middle">Concurrency (in-flight requests)</text>
+<text x="18" y="193.5" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 193.5)">TTFT p95 (ms)</text>
+<line x1="75" y1="328.0" x2="730" y2="328.0" stroke="#ef4444" stroke-dasharray="6,4" stroke-width="1.5"/>
+<text x="724" y="322.0" fill="#f87171" font-size="11" text-anchor="end">TTFT SLO (500 ms)</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="130.7,329.3 130.7,330.6 311.7,319.6 548.4,88.9 659.8,117.2"/>
+<circle cx="130.7" cy="329.3" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq) 1-baseline: (4.0, 408.2)</title></circle>
+<circle cx="130.7" cy="330.6" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq) 5-cooldown: (4.0, 312.4)</title></circle>
+<circle cx="311.7" cy="319.6" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq) 2-steady-batching: (17.0, 1094.7)</title></circle>
+<circle cx="548.4" cy="88.9" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq) 3-prefill-storm: (34.0, 17521.1)</title></circle>
+<circle cx="659.8" cy="117.2" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq) 4-burst-backpressure: (42.0, 15509.8)</title></circle>
+<rect x="75" y="354" width="10" height="10" rx="2" fill="#2563eb"/>
+<text x="90" y="362" fill="#e2e8f0" font-size="11">eks-g4dn-xlarge-1x-t4-7b-awq-5stage (lab-qwen-7b-awq)</text>
+<polyline fill="none" stroke="#16a34a" stroke-width="2.2" points="88.9,332.4 102.8,332.2 130.7,330.7 186.4,327.1 242.1,323.7 297.8,314.1"/>
+<circle cx="88.9" cy="332.4" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=1: (1.0, 186.3)</title></circle>
+<circle cx="102.8" cy="332.2" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=2: (2.0, 199.5)</title></circle>
+<circle cx="130.7" cy="330.7" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=4: (4.0, 305.1)</title></circle>
+<circle cx="186.4" cy="327.1" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=8: (8.0, 566.0)</title></circle>
+<circle cx="242.1" cy="323.7" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=12: (12.0, 806.7)</title></circle>
+<circle cx="297.8" cy="314.1" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq) c=16: (16.0, 1485.3)</title></circle>
+<rect x="300" y="354" width="10" height="10" rx="2" fill="#16a34a"/>
+<text x="315" y="362" fill="#e2e8f0" font-size="11">eks-t4-7b-awq-concurrency-sweep (lab-qwen-7b-awq)</text>
+<circle cx="130.7" cy="218.9" r="4.5" fill="#ea580c" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-prefix-off (lab-qwen-7b-awq) prefix-off: (4.0, 8264.0)</title></circle>
+<rect x="525" y="354" width="10" height="10" rx="2" fill="#ea580c"/>
+<text x="540" y="362" fill="#e2e8f0" font-size="11">eks-t4-7b-awq-prefix-off (lab-qwen-7b-awq)</text>
+<circle cx="130.7" cy="297.1" r="4.5" fill="#9333ea" stroke="#0f172a" stroke-width="1.2"><title>eks-t4-7b-awq-prefix-on (lab-qwen-7b-awq) prefix-on: (4.0, 2698.2)</title></circle>
+<rect x="75" y="368" width="10" height="10" rx="2" fill="#9333ea"/>
+<text x="90" y="376" fill="#e2e8f0" font-size="11">eks-t4-7b-awq-prefix-on (lab-qwen-7b-awq)</text>
+</svg>
