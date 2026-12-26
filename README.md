@@ -67,20 +67,7 @@ Six configurations were tested on AWS EKS 1.37 (`1x T4` single-GPU, `4x L4 TP=4`
 
 ## Architecture (AWS EKS Tiers 1 & 2)
 
-```mermaid
-flowchart LR
-  Client["Client / Load Test / Lab UI"] --> LiteLLM["LiteLLM Gateway (RPM/TPM, OTel Redaction)"]
-  LiteLLM --> Redis["Redis (Rate Limit State)"]
-  LiteLLM --> Router["llm-d GAIE v1 (Envoy Gateway + vllm-epp) / KV Router"]
-  Router --> vLLM["vLLM v0.35.0 (TP=1 / TP=4 / Multi-Node DP=2, NCCL)"]
-  vLLM --> Prom["Prometheus v3.17.0 + DCGM 4.10.0"]
-  LiteLLM --> Tempo["Grafana Tempo 2.10.11 (Traces)"]
-  vLLM --> Loki["Grafana Loki 3.7.11 (Logs)"]
-  Prom --> Grafana["Grafana 13.4.0 (vLLM & GPU Dashboards)"]
-  Tempo --> Grafana
-  Loki --> Grafana
-  Prom --> KEDA["KEDA 2.21.2 (Queue & KV% Autoscaling)"]
-```
+![AWS EKS Architecture](docs/diagrams/architecture-eks.svg)
 
 ---
 
@@ -262,13 +249,7 @@ By default, **nothing is exposed to your corporate network or the public interne
 | **3. Company Internal Network** | Private AWS EKS subnets | Teammates & internal apps | VPN / Direct Connect / TGW -> Private Route 53 -> Internal ALB -> `litellm` | ACM TLS + LiteLLM virtual keys (+ SSO for Grafana) | Internal company AI platform |
 | **4. Public Internet** | Private AWS EKS subnets | External customers & apps | Internet -> Route 53 -> AWS WAF v2 -> Internet-Facing ALB -> `litellm` | ACM TLS 1.3 + WAF + per-customer virtual keys | Public SaaS / customer API |
 
-```mermaid
-flowchart LR
-  Laptop["Your Laptop (eks-tunnel)"] --> SSM["AWS SSM (IAM-auth)"] --> Bastion["Private Bastion"] --> ClusterIP["ClusterIP Services (litellm / grafana / prom)"]
-  Corp["Company VPN / TGW / Direct Connect"] --> IntDNS["Private Route 53"] --> IntALB["Internal ALB (ACM TLS)"] --> LiteLLM["litellm:4000"]
-  Public["Public Internet Clients"] --> PubDNS["Public Route 53"] --> WAF["AWS WAF v2 (Rate Limit)"] --> PubALB["Internet-Facing ALB (TLS 1.3)"] --> LiteLLM
-  LiteLLM --> Router["inference-router"] --> vLLM["vllm-api:8000 (Private Only)"]
-```
+![Access and Exposure Paths](docs/diagrams/access-and-exposure.svg)
 
 *(VPC note: `infra/aws/modules/vpc/main.tf` **already tags** private subnets with `kubernetes.io/role/internal-elb = 1` and public subnets with `kubernetes.io/role/elb = 1`, so both Internal and Public ALBs work without changing the VPC.)*
 
