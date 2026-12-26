@@ -33,6 +33,32 @@ benchmarks/
 | **3. `Qwen2.5-7B-Instruct`** *(Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (NCCL + `mp`) · **BF16 + FA-2** | `c=8`: `341 tok/s`, `TTFT p95 444ms`, `ITL p95 35.3ms` (`96.8%`) | **`793.6 tok/s`** (**`$1.61/1M`**) | **5.7×** p95 (`4,169 → 729ms`) | Eval caught FP8 KV bug (`40%→80%`), HPA `2→7`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)** |
 | **4. `Qwen2.5-32B-Instruct-AWQ`** *(True Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=4`: `132 tok/s`, `TTFT p95 390ms`, `ITL p95 35.0ms` (`100%`) | **`446.9 tok/s`** (**`$2.86/1M`**) | **19.5×** p50 (`4,362 → 224ms`) | Eval **PASS (100% 5/5)**, HPA `6/8`, KEDA `1→2`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)** |
 | **5. `Qwen2.5-72B-Instruct-AWQ`** *(Frontier `72B` `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=1`: `20.1 tok/s`, `47.2ms` ITL (within 7% of GDDR6 roofline) | **`182.0 tok/s`** (**`$7.02/1M`**) | **28.1×** p50 (`8,774 → 312ms`) | Eval **PASS (100% 5/5)**, HPA `7/8`, KEDA `1→2`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)** |
+| **6. `Qwen2.5-1.5B-Instruct`** *(Bonus: Multi-Node + `llm-d` GAIE `v1`)* | **Multi-GPU Multi-Node** (`2× T4 32 GB`, `2× g4dn.xlarge`, `$1.052/hr`) | **`TP=1, PP=1, DP=2`** (Envoy Gateway + GAIE `v1.3.1` `vllm-epp` `ext_proc`) · **FP16** | `c=6`: `347 tok/s`, `98.8%` (`100%` cooldown), `TTFT p95 324ms` | **`713.4 tok/s`** (**`$0.41/1M`**) | **4.9×** RAG Goodput (`0%→73.4%`, `3.6×` p50) | **49.7%/50.3%** split across 2 GPU nodes, HPA `2→6`, **32/32 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)** |
+
+### Side-by-Side Metric Comparison (All 6 Rungs at a Glance)
+
+| Metric | Rung 1 (`1.5B` FP16, `1× T4`) | Rung 2 (`7B` AWQ, `1× T4`) | Rung 3 (`7B` BF16, `4× L4 TP=4`) | Rung 4 (`32B` AWQ, `4× L4 TP=4`) | Rung 5 (`72B` AWQ, `4× L4 TP=4`) | Bonus Rung 6 (`1.5B` FP16, `2× T4 DP=2` + `llm-d`) |
+|---|---:|---:|---:|---:|---:|---:|
+| **GPU Nodes / GPUs** | 1 node / `1× T4` | 1 node / `1× T4` | 1 node / `4× L4` | 1 node / `4× L4` | 1 node / `4× L4` | **2 nodes / `2× T4`** |
+| **Parallelism** | `TP=1, DP=1` | `TP=1, DP=1` | **`TP=4`** (NCCL) | **`TP=4`** (NCCL) | **`TP=4`** (NCCL) | **`DP=2`** (`llm-d` GAIE `v1`) |
+| **Fleet GPU $/hr** | `$0.526` | `$0.526` | `$4.60` | `$4.60` | `$4.60` | `$1.052` |
+| **Eval Gate Accuracy** | Baseline | **80% PASS** | **80% PASS** *(caught FP8 KV bug)* | **100% PASS (5/5)** | **100% PASS (5/5)** | Multi-node parity |
+| **`c=1` Single-User ITL p50** | `14.6 ms` (`61 tok/s`) | `21.6 ms` (`46 tok/s`) | **`16.9 ms`** (`59 tok/s`) | `27.8 ms` (`36 tok/s`) | **`47.2 ms`** (`20.1 tok/s`) | `14.6 ms` (`59 tok/s`) |
+| **Peak Decode `tok/s`** | `776.4` | `425.5` | **`793.6`** | `446.9` | `182.0` | `713.4` (`+87%` burst vs R1) |
+| **Peak Prefill `tok/s`** | `4,454` | `3,120` | **`9,404`** | `4,280` | `2,140` | `2,898` |
+| **Peak KV Cache Usage** | `11.5%` | `12.6%` | `7.1%` | `19.4%` | **`25.9%`** | `7.05%` |
+| **Preemptions / OOM / 5xx** | **`0`** | **`0`** | **`0`** | **`0`** | **`0`** | **`0`** |
+| **RAG Prefix-Cache Speedup** | `7.6×` p95 | `25.3×` p50 | `5.7×` p95 | `19.5×` p50 | **`28.1×`** p50 | **`4.9×` RAG Goodput** (`0%→73.4%`) |
+| **Best `$/1M` Output (@100%)** | **`$0.19`** | **`$0.34`** | `$1.61` | `$2.86` | `$7.02` | `$0.41` |
+| **Realistic `$/1M` (@30% util)** | **`$0.63`** | **`$1.13`** | `$5.37` | `$9.53` | `$23.40` | `$1.37` |
+| **Autoscaling Observed** | HPA `2→6`, KEDA `1→2` | HPA `6/6` | HPA `2→7` | HPA `6/8`, KEDA `1→2` | HPA `7/8`, KEDA `1→2` | HPA `2→6`, **49.7%/50.3%** split |
+| **Prometheus Health** | `26/26 UP · 0 alerts` | `26/26 UP · 0 alerts` | `27/27 UP · 0 alerts` | `26/26 UP · 0 alerts` | `27/27 UP · 0 alerts` | **`32/32 UP · 0 alerts`** |
+
+**Decision Guide (When to Pick Each Topology):**
+- **Lowest cost (`$0.19–$0.34/1M`):** `1× T4` (`1.5B FP16` or `7B AWQ`) — ideal for high-volume classification, extraction, and routing.
+- **Best interactive tail latency & RAG Goodput under burst:** Multi-Node **`DP=2` + `llm-d` GAIE `v1`** (`2.4×` faster `c=6` TTFT p95, `4.9×` higher RAG SLO Goodput, `+87%` burst throughput over `1× T4`).
+- **Best quality-per-dollar for complex reasoning (`100%` Eval Gate):** **`Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** at `$2.86/1M` (`100%` goodput at `c=4`, `35ms` ITL).
+- **Maximum frontier capability on 4× L4:** **`Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** at `$7.02/1M` (`20.1 tok/s` `c=1`, `28.1×` RAG prefix speedup).
 
 ---
 

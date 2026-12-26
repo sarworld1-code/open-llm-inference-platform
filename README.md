@@ -1,6 +1,6 @@
 # Open LLM Inference Platform
 
-A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM**, **KV-aware routing**, **LiteLLM + Redis**, **KEDA**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM**, and an **interactive Inference Learning Lab**.
+A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
 
 ---
 
@@ -22,9 +22,9 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
-## Live Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `g4dn.xlarge` `1× T4`)
+## Live 6-Rung Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `us-east-2`)
 
-Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aware Router → vLLM `v0.35.0` (KEDA `1 → 2` triggered)** with **26/26 Prometheus scrape targets `UP` and `0` firing alerts** (full JSON artifacts, concurrency sweep, telemetry snapshot & charts in [benchmarks/README.md](benchmarks/README.md)):
+Measured end-to-end across **6 live AWS EKS configurations** (`1× T4` → `4× L4 TP=4` → **Multi-Node `2× T4 DP=2` + `llm-d` GAIE `v1.3.1`**) with **100% green Prometheus scrape targets (`26/26`–`32/32 UP`) and `0` firing alerts** (all JSON artifacts, SVG charts, row-aligned Grafana screenshots & Plain-English Metrics Glossary in [benchmarks/README.md](benchmarks/README.md)):
 
 | Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
 |---|---:|---:|---:|---:|---|
@@ -37,6 +37,7 @@ Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aw
 | **Rung 3: `Qwen2.5-7B` BF16 (`4× L4`, `TP=4`)** | **793.6** peak (`9,404` prefill) | 4169 → **729 ms** (p95 RAG) | **16.9 ms** (`c=1`) | **$1.61** (`$3.75` @ `c=8`) | 4-GPU NCCL lockstep, HPA **`2→7`**, Eval caught FP8 KV bug ([Full Pack →](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
 | **Rung 4: `Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** | **446.9** peak (`132` @ `c=4`) | 4362 → **224 ms** (p50 RAG) | **35.0 ms** (`c=4`) | **$2.86** (`$9.65` @ `c=4`) | Eval **PASS (`100%` 5/5)**, **19.5×** RAG TTFT p50, KEDA **`1→2`** ([Full Pack →](benchmarks/runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)) |
 | **Rung 5: `Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** | **182.0** peak (`20.1` @ `c=1`) | 8774 → **312 ms** (p50 RAG) | **47.2 ms** (`c=1` roofline) | **$7.02** (`-89%` vs `c=1`) | Eval **PASS (`100%` 5/5)**, **28.1×** RAG TTFT p50, HPA **`7/8`**, **27/27 UP** ([Full Pack →](benchmarks/runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)) |
+| **Bonus Rung 6: Multi-Node `2× T4` (`DP=2`) + `llm-d` GAIE `v1`** | **713.4** peak (**`+87%`** burst) | **324 ms** (`c=6`, `2.4×` faster) | **23.2 ms** (`c=24`, `3.7×` lower) | **$0.41** (`$1.052/hr` fleet) | **49.7%/50.3%** split across 2 GPU nodes (`vllm-epp` `ext_proc`), **73.4%** RAG Goodput, **32/32 UP** ([Full Pack →](benchmarks/runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)) |
 
 ![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
 
@@ -71,8 +72,8 @@ Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aw
 flowchart LR
   Client["Client / Load Test / Lab UI"] --> LiteLLM["LiteLLM Gateway (RPM/TPM, OTel Redaction)"]
   LiteLLM --> Redis["Redis (Rate Limit State)"]
-  LiteLLM --> Router["KV-Aware Inference Router"]
-  Router --> vLLM["vLLM v0.35.0 (TP=1 / TP=4, NCCL, PagedAttention)"]
+  LiteLLM --> Router["llm-d GAIE v1 (Envoy Gateway + vllm-epp) / KV Router"]
+  Router --> vLLM["vLLM v0.35.0 (TP=1 / TP=4 / Multi-Node DP=2, NCCL)"]
   vLLM --> Prom["Prometheus v3.17.0 + DCGM 4.10.0"]
   LiteLLM --> Tempo["Grafana Tempo 2.10.11 (Traces)"]
   vLLM --> Loki["Grafana Loki 3.7.11 (Logs)"]

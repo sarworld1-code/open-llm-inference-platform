@@ -1,0 +1,36 @@
+{
+  "timestamp_utc": "2026-12-26T05:37:51Z",
+  "cluster_health": {
+    "scrape_targets_total": 32,
+    "scrape_targets_up": 32,
+    "scrape_targets_down": [],
+    "firing_alerts": [],
+    "ready_k8s_nodes": 4.0
+  },
+  "gpu_dcgm_15m_peaks": {
+    "sm_compute_util_pct": 100.0,
+    "mem_bw_util_pct": 100.0,
+    "vram_used_mib": 12570.875,
+    "vram_free_mib_min": 2524.188,
+    "power_watts": 71.105,
+    "temp_celsius": 50.0
+  },
+  "vllm_engine_15m_peaks": {
+    "kv_cache_usage_pct": 7.047,
+    "running_requests": 24.0,
+    "waiting_queue": 3.0,
+    "total_preemptions": 0.0,
+    "prefix_cache_hit_rate_pct": 76.777,
+    "peak_decode_tok_s": 734.578,
+    "peak_prefill_tok_s": 2898.289
+  },
+  "autoscaling_and_gateway": {
+    "keda_operator_up": 1.0,
+    "litellm_targets_up": 6.0,
+    "litellm_hpa_current_replicas": 6.0,
+    "litellm_hpa_max_replicas": 6.0,
+    "vllm_available_replicas": 2.0,
+    "vllm_hpa_desired_replicas_peak_15m": 2.0,
+    "router_requests_total": 4793.0
+  }
+}
