@@ -245,7 +245,7 @@ gaie:
   gatewayServiceName: ""
   poolName: vllm-pool
   replicas: 1
-  eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2
+  eppImage: registry.k8s.io/gateway-api-inference-extension/epp:v1.3.1
   criticality: Critical
 
 # Optional llm-d Disaggregated Prefill/Decode (P/D) using NixlConnector + llm-d-routing-sidecar (requires 2+ GPU nodes).
