@@ -1,0 +1,36 @@
+# Overlay for values-eks-multi-gpu-l4.yaml:
+# Rung 5 — Frontier 72B Multi-GPU Tensor Parallelism (TP=4 mandatory): Qwen2.5-72B-Instruct-AWQ (~41.5 GB weights)
+# across 4x NVIDIA L4 24 GB (96 GB VRAM total) on g6.12xlarge ($4.60/hr).
+# Usage:
+#   helm template llm charts/llm -f charts/llm/values-eks-multi-gpu-l4.yaml -f charts/llm/values-eks-l4-72b-awq.yaml
+model:
+  id: Qwen/Qwen2.5-72B-Instruct-AWQ
+  emptyDirSizeLimit: 65Gi
+
+vllm:
+  # AWQ Marlin/W4A16 kernels require FP16 activations (--dtype half).
+  dtype: half
+  quantization: awq
+  tensorParallelSize: 4
+  distributedExecutorBackend: mp
+  maxModelLen: 4096
+  maxNumBatchedTokens: 2048
+  maxNumSeqs: 24
+  gpuMemoryUtilization: "0.90"
+  progressDeadlineSeconds: 900
+  extraArgs: []
+  startupProbe:
+    httpGet:
+      path: /health
+      port: 8000
+    failureThreshold: 90
+    periodSeconds: 10
+  resources:
+    limits:
+      ephemeral-storage: 65Gi
+
+litellm:
+  config:
+    modelName: prod-qwen-72b-awq-l4
+    maxParallelRequests: 24
+    requestTimeout: 240
