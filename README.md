@@ -358,11 +358,12 @@ Route traffic through:
 
 The stack runs end-to-end as-is for private/internal serving and learning. Before serving external customer traffic 24/7, add these org-specific layers (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
 
-1. **Public Edge, TLS & Multi-Tenant Auth:** ALB / Envoy Gateway + ACM TLS + WAF + enable LiteLLM Postgres (`litellm.postgres.enabled: true`) for virtual tenant keys and spend budgets.
-2. **Private S3 / NVMe Model Mirroring:** Mirror Hugging Face weights to the provisioned S3 bucket and set `model.s3Uri` for fast cold starts without public downloads.
-3. **Karpenter Multi-AZ + Multi-Instance Fallback:** Replace the static GPU node group with Karpenter (`[g6.12xlarge, g5.12xlarge, g4dn.12xlarge]`) to absorb EC2 GPU stockouts automatically.
-4. **Durable Telemetry & Alert Routing:** S3/object-store backends for Loki & Tempo, Prometheus remote-write (AMP/Mimir/Thanos), and Alertmanager routed to Slack/PagerDuty.
-5. **Multi-Cloud Roots:** Azure AKS and GCP GKE Terraform roots (planned next).
+1. **Private Container Registry & Hardened Images:** Do not pull directly from public registries (Docker Hub, GHCR, Quay) in locked-down clusters. Mirror or rebuild hardened minimal/distroless images into private Amazon ECR (with ECR VPC endpoints so pulls stay off the public internet), scan images in CI with Trivy/Grype, generate SBOMs, sign with Cosign, pin immutable `@sha256:...` digests instead of mutable tags, and enforce signature + registry allowlists with Kyverno `verifyImages`.
+2. **Public Edge, TLS & Multi-Tenant Auth:** ALB / Envoy Gateway + ACM TLS + WAF + enable LiteLLM Postgres (`litellm.postgres.enabled: true`) for virtual tenant keys and spend budgets.
+3. **Private S3 / NVMe Model Mirroring:** Mirror Hugging Face weights to the provisioned S3 bucket and set `model.s3Uri` for fast cold starts without public downloads.
+4. **Karpenter Multi-AZ + Multi-Instance Fallback:** Replace the static GPU node group with Karpenter (`[g6.12xlarge, g5.12xlarge, g4dn.12xlarge]`) to absorb EC2 GPU stockouts automatically.
+5. **Durable Telemetry & Alert Routing:** S3/object-store backends for Loki & Tempo, Prometheus remote-write (AMP/Mimir/Thanos), and Alertmanager routed to Slack/PagerDuty.
+6. **Multi-Cloud Roots:** Azure AKS and GCP GKE Terraform roots (planned next).
 
 ---
 
