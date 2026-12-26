@@ -12,6 +12,6 @@ gpu_desired_size      = 1
 gpu_max_size          = 2
 gpu_capacity_type     = "ON_DEMAND"
 
-# Enterprise default: strictly private EKS API (false) + zero-SSH SSM bastion (true).
+# Default: strictly private EKS API (false) + zero-SSH SSM bastion (true).
 endpoint_public_access = false
 enable_bastion         = true

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform wrapper for GuideLLM (vLLM / llm-d industry-standard benchmark suite).
+"""Cross-platform wrapper for GuideLLM (vLLM / llm-d benchmark suite).
 
 Runs GuideLLM sweep or constant-rate benchmarks against LiteLLM or vLLM and
 saves structured JSON artifacts into benchmarks/results/.

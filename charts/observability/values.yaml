@@ -20,7 +20,7 @@ prometheus:
 grafana:
   image: docker.io/grafana/grafana:13.4.0
   adminUser: admin
-  # Override via Helm --set or existingSecret in production.
+  # Override via Helm --set or existingSecret for shared clusters.
   adminPassword: change-me-local
   # Set to an ExternalSecret-backed Kubernetes Secret name in always-on prod (overrides adminPassword).
   existingSecret: ""

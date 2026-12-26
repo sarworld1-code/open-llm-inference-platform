@@ -23,7 +23,7 @@ During initial deployment of `Qwen2.5-7B-Instruct` with `--kv-cache-dtype fp8` (
 
 ---
 
-## 1. Executive Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
+## 1. Benchmark Results Summary (`g6.12xlarge`, `4× L4`, `$4.60/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -74,8 +74,8 @@ Captured directly from Prometheus ([eks-l4-tp4-telemetry-snapshot.json](results/
 
 ## 6. What These Results Mean (`4× L4 TP=4` vs. `1× T4 AWQ`)
 
-1. **Multi-GPU `TP=4` Doubles Interactive Capacity & Cuts Single-Stream ITL:** Compared to `7B-AWQ` on `1× T4` (`c=4` sweet spot at `154 tok/s`, `21.7 ms` c=1 ITL), `4× L4 TP=4` supports **`c = 8` at `96.8%` SLO goodput (`340.8 tok/s`)**, cuts single-stream decode ITL to **`16.9 ms`**, and hits **`9,404 tok/s` prefill** (`4.7×` faster prefill).
-2. **Empirical Proof of ADR-0003 (`TP=4` PCIe Overhead vs. `$/1M` Cost):** Because `g6.12xlarge` (`$4.60/hr`) costs **8.7×** more per hour than `g4dn.xlarge` (`$0.526/hr`), running `TP=4` over PCIe for a `7B` model that fits on 1 L4 yields `$1.61/1M` at peak vs. `$0.34/1M` on `1× T4 AWQ`. **Takeaway:** Use `TP=4` on `g6.12xlarge` when you need low single-stream latency or for models that *exceed* single-GPU VRAM (`32B`–`70B`); use `DP=4` (`4× TP=1` behind `llm-d`) when optimizing `7B` throughput and `$/1M` cost.
+1. **Multi-GPU `TP=4` Doubles Interactive Capacity & Cuts Single-Stream ITL:** Compared to `7B-AWQ` on `1× T4` (`c=4` SLO knee at `154 tok/s`, `21.7 ms` c=1 ITL), `4× L4 TP=4` supports **`c = 8` at `96.8%` SLO goodput (`340.8 tok/s`)**, cuts single-stream decode ITL to **`16.9 ms`**, and hits **`9,404 tok/s` prefill** (`4.7×` faster prefill).
+2. **Empirical Proof of ADR-0003 (`TP=4` PCIe Overhead vs. `$/1M` Cost):** Because `g6.12xlarge` (`$4.60/hr`) costs **8.7×** more per hour than `g4dn.xlarge` (`$0.526/hr`), running `TP=4` over PCIe for a `7B` model that fits on 1 L4 yields `$1.61/1M` at peak vs. `$0.34/1M` on `1× T4 AWQ`. **Sizing rule:** Use `TP=4` on `g6.12xlarge` when you need low single-stream latency or for models that *exceed* single-GPU VRAM (`32B`–`70B`); use `DP=4` (`4× TP=1` behind `llm-d`) when optimizing `7B` throughput and `$/1M` cost.
 
 ## 7. Pareto & Scaling Charts (`charts/`)
 

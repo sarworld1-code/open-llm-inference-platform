@@ -1,4 +1,4 @@
-# Production Multi-GPU EKS profile (1x g4dn.12xlarge: 4x NVIDIA T4 16GB Turing SM 7.5, 48 vCPU, 192 GB RAM).
+# Multi-GPU EKS profile (1x g4dn.12xlarge: 4x NVIDIA T4 16GB Turing SM 7.5, 48 vCPU, 192 GB RAM).
 # Exercises TP=4 tensor parallelism over NCCL + mp with FP16, chunked prefill, prefix caching, and L7 kv-aware routing.
 namespace: llm
 

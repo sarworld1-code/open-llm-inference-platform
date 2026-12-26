@@ -1,6 +1,6 @@
 # Open LLM Inference Platform
 
-A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
+An **open-source Kubernetes LLM inference platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
 
 ---
 
@@ -22,13 +22,13 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
-## Live 6-Rung Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `us-east-2`)
+## Live 6-Rung Benchmark & Autoscaling Results (AWS EKS `1.37`, `us-east-2`)
 
 Measured end-to-end across **6 live AWS EKS configurations** (`1× T4` → `4× L4 TP=4` → **Multi-Node `2× T4 DP=2` + `llm-d` GAIE `v1.3.1`**) with **100% green Prometheus scrape targets (`26/26`–`32/32 UP`) and `0` firing alerts** (all JSON artifacts, SVG charts, row-aligned Grafana screenshots & Plain-English Metrics Glossary in [benchmarks/README.md](benchmarks/README.md)):
 
-| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
+| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Observed Behavior |
 |---|---:|---:|---:|---:|---|
-| **Interactive SLO Sweet Spot (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
+| **Max SLO Concurrency (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
 | **Steady Batching Peak (`c=24`)** | **776.4** | 1371 / 2529 ms | 86.9 ms | **$0.19** | **12.7×** throughput vs `c=1`, **92%** lower cost/token |
 | **Prefill Storm (`c=48`) + Burst (`c=60`)** | 226.9 | 4432 / 9663 ms | 414.5 ms | $0.64 | `1,784` clean `HTTP 429` sheds, **`0` 5xx / `0` OOM / `0` preemptions** |
 | **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |
@@ -137,7 +137,7 @@ Deploys a **strictly private EKS `1.37` cluster** (`endpoint_public_access = fal
   - Optional (only for Option B local CLI deploys): [Terraform `>= 1.6`](https://developer.hashicorp.com/terraform/install), [kubectl](https://kubernetes.io/docs/tasks/tools/), [Helm](https://helm.sh/docs/intro/install/)
 - **Preflight:** `python cli.py doctor --tier eks`
 
-### Deploy & Verify (GitHub Actions OIDC — Standard Production Path)
+### Deploy & Verify (GitHub Actions OIDC)
 
 1. **Complete one-time bootstrap:** Follow **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** to configure:
    - GitHub Environment: **`aws-prod`**
@@ -329,7 +329,7 @@ Use an **Internal AWS Application Load Balancer (ALB)** reachable only over your
    - Move Grafana's admin password into **`grafana.existingSecret`** (AWS Secrets Manager / ESO).
    - Wire corporate SSO/OIDC (Okta, Microsoft Entra ID, Google Workspace) into Grafana and keep `endpoint_public_access = false`.
 
-### Mode 4 — Expose to the Public Internet (External Customers / Production API)
+### Mode 4 — Expose to the Public Internet (External Traffic)
 Route traffic through:
 `Public Internet -> Route 53 -> AWS WAF v2 (rate limiting + managed rules) -> Internet-Facing ALB (ACM TLS 1.3) -> LiteLLM Gateway (ClusterIP) -> KV-Aware Router -> vLLM`
 
@@ -374,7 +374,7 @@ Route traffic through:
 
 ---
 
-## What Is Left for External Always-On Production
+## Optional Hardening for Always-On External Traffic
 
 The stack runs end-to-end as-is for private/internal serving and learning. Before serving external customer traffic 24/7, add these org-specific layers (see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
 
@@ -425,7 +425,7 @@ Choose the option that matches your security posture:
   ```
   *(Or GitHub **Settings -> Danger Zone -> Change repository visibility**.)*
 
-- **Option 2 — Private Fork with GitHub App + AWS Secrets Manager + ESO (Enterprise Gold Standard):**
+- **Option 2 — Private Fork with GitHub App + AWS Secrets Manager + ESO:**
   Not tied to any human account, scoped read-only per repo, and auto-mints 1-hour installation tokens. Create a read-only **GitHub App** (`Contents: Read`) installed on your fork, store its private key in AWS Secrets Manager, and sync it via External Secrets Operator into an Argo CD repository Secret:
   ```yaml
   apiVersion: v1
@@ -473,7 +473,7 @@ aws eks update-kubeconfig --name open-llm-prod --region us-east-2
 ## Learning Path, Benchmarks & ADRs
 
 - **[benchmarks/README.md](benchmarks/README.md)** — Staged SSE load testing, SLO-constrained goodput, GQA KV-cache capacity planner, SVG Pareto report generator, and live benchmark results/screenshots.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Production design decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Architecture decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
 - **[docs/TIER_0_GUIDE.md](docs/TIER_0_GUIDE.md)** — Beginner-friendly walkthrough of Tier 0, LLM inference fundamentals, and links to external handbooks ([Modular Handbook](https://handbook.modular.com/), NVIDIA, Anyscale, vLLM, PagedAttention).
 - **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** — From-scratch AWS account authentication, KMS S3 state + OIDC bootstrap, GitHub Environment wiring, and GPU quota requests.
 - **[docs/LEARNING_PATH.md](docs/LEARNING_PATH.md)** — Stage 1–3 hands-on drills + official references (vLLM, FlashAttention-2, NCCL, DCGM, `llm-d`, GAIE, KEDA, Argo CD, LiteLLM).

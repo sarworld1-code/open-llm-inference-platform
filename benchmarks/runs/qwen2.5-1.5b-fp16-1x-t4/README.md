@@ -16,7 +16,7 @@
 
 ---
 
-## 1. Executive Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
+## 1. Benchmark Results Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -74,7 +74,7 @@ Captured directly from Prometheus ([eks-t4-telemetry-snapshot.json](results/eks-
 2. **Exact SLO Knee (`c = 4 → 8`):** Interactive chat (`TTFT <= 500ms, ITL <= 50ms`) should cap per-replica concurrency around `c = 6..8`, while offline batch jobs can run at `c = 24`.
 3. **Prefix Caching Eliminates Redundant Prefill (`7.6×` Lower TTFT p95):** On ~1.8k-token RAG prompts, `88.7%` KV prefix reuse cut `TTFT p95` from `2,994 ms` → **`396 ms`**, boosted throughput **1.73×**, and cut cost **42%**.
 4. **Overload Protection (`0` 5xx / `0` OOM / `0` Preemptions):** Under 2.5× burst overload (`2,327` requests), LiteLLM + Redis shed `1,784` excess requests via `HTTP 429`, keeping KV cache at `8.64%` and recovering instantly in cooldown.
-5. **Closed-Loop Autoscaling:** LiteLLM HPA scaled **`2 → 6`** live, and KEDA raised `vllm` desired replicas **`1 → 2`** on `waiting = 19` (in production, `gitops/karpenter/gpu-nodepool.yaml` provisions the 2nd GPU node while LiteLLM `429` protects in-flight ITL).
+5. **Closed-Loop Autoscaling:** LiteLLM HPA scaled **`2 → 6`** live, and KEDA raised `vllm` desired replicas **`1 → 2`** on `waiting = 19` (with Karpenter enabled via `gitops/karpenter/gpu-nodepool.yaml`, a 2nd GPU node is provisioned while LiteLLM `429` protects in-flight ITL).
 
 ## 7. Pareto & Scaling Charts (`charts/`)
 

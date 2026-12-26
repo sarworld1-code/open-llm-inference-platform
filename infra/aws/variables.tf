@@ -37,7 +37,7 @@ variable "azs" {
 variable "endpoint_public_access" {
   type        = bool
   default     = false
-  description = "Enterprise default is false (strictly private EKS API accessed via the SSM bastion). Set true only if you explicitly want public kubectl access."
+  description = "Default is false (strictly private EKS API accessed via the SSM bastion). Set true only if you explicitly want public kubectl access."
 }
 
 variable "enable_bastion" {

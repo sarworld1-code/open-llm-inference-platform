@@ -1,4 +1,4 @@
-# Production Multi-GPU EKS profile (1x g6.12xlarge: 4x NVIDIA L4 24GB Ada Lovelace SM 8.9, 48 vCPU, 192 GB RAM).
+# Multi-GPU EKS profile (1x g6.12xlarge: 4x NVIDIA L4 24GB Ada Lovelace SM 8.9, 48 vCPU, 192 GB RAM).
 # Exercises TP=4 tensor parallelism over NCCL + mp with native BF16 weights & KV cache, FlashAttention-2, and L7 kv-aware routing.
 # Note: Uncalibrated --kv-cache-dtype fp8 caused token corruption on Qwen2.5-7B (caught by llm-eval-gate: 40% -> 100% with BF16 KV).
 namespace: llm

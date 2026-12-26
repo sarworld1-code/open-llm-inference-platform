@@ -870,7 +870,7 @@ resource "aws_eks_pod_identity_association" "aws_load_balancer_controller" {
   depends_on = [aws_eks_addon.pod_identity]
 }
 
-# --- Production autoscaling & private LLM weights IAM (ephemeral with cluster) ---
+# --- Autoscaling & private LLM weights IAM (ephemeral with cluster) ---
 
 resource "aws_iam_role" "cluster_autoscaler" {
   name                 = "${var.cluster_name}-cluster-autoscaler"

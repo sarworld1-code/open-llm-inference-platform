@@ -16,7 +16,7 @@
 
 ---
 
-## 1. Executive Summary (`2× g4dn.xlarge`, `2× T4 Multi-Node DP=2`, `$1.052/hr`)
+## 1. Benchmark Results Summary (`2× g4dn.xlarge`, `2× T4 Multi-Node DP=2`, `$1.052/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -25,7 +25,7 @@
 | `eks-2x-t4-llmd-prefix-off` | `lab-qwen-1.5b` | 208.3 | 0.0% | 1,986 | 37.1 | $1.40 | $4.68 | [eks-2x-t4-llmd-prefix-off.json](results/eks-2x-t4-llmd-prefix-off.json) |
 | `eks-2x-t4-llmd-prefix-on` | `lab-qwen-1.5b` | **314.0** | **73.4%** | **790** | **37.0** | **$0.93** | **$3.10** | [eks-2x-t4-llmd-prefix-on.json](results/eks-2x-t4-llmd-prefix-on.json) |
 
-### Head-to-Head vs Rung 1 (`1× T4` Single-Node vs `2× T4` Multi-Node + `llm-d` GAIE `v1`)
+### Comparison vs. Rung 1 (`1× T4` Single-Node vs `2× T4` Multi-Node + `llm-d` GAIE `v1`)
 
 | Workload / Metric | Rung 1 (`1× T4`, `DP=1`) | Bonus Rung 6 (`2× T4`, `DP=2` + `llm-d`) | Multi-Node + `llm-d` Delta |
 |---|---:|---:|---|

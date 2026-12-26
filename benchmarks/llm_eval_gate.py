@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Production LLM Quality + JSON + Latency Eval Gate (stdlib-only).
+"""LLM Quality + JSON + Latency Eval Gate (stdlib-only).
 
 Runs a deterministic golden suite against LiteLLM or vLLM (/v1/chat/completions)
 to catch silent accuracy, JSON-schema, or latency regressions before promoting
@@ -130,7 +130,7 @@ def call_chat(url: str, api_key: str, model: str, case: EvalCase, timeout_s: flo
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Production LLM quality + latency eval gate")
+    parser = argparse.ArgumentParser(description="LLM quality + latency eval gate")
     parser.add_argument("--url", default="http://127.0.0.1:4000/v1/chat/completions")
     parser.add_argument("--model", default="lab-qwen-1.5b")
     parser.add_argument("--api-key", default=os.environ.get("LITELLM_API_KEY", ""))

@@ -17,7 +17,7 @@
 
 ---
 
-## 1. Executive Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
+## 1. Benchmark Results Summary (`g4dn.xlarge`, `1× T4`, `$0.526/hr`)
 
 | Profile | Model | Peak Out tok/s | Goodput (SLO) | TTFT p95 (ms) | ITL p95 (ms) | $/1M @100% | $/1M @30% | Artifact |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -68,7 +68,7 @@ Captured directly from Prometheus ([eks-t4-7b-awq-telemetry-snapshot.json](resul
 
 ## 6. What These Results Mean (`7B AWQ` vs. `1.5B FP16` on the Same `1× T4`)
 
-1. **4-Bit Quantization Unlocks 5× Larger Models on Commodity GPUs:** `Qwen2.5-7B` in FP16 (~14.2 GiB weights) would OOM on a `16 GB` T4 once KV cache is allocated. AWQ 4-bit shrinks weights to **~4.5 GiB**, leaving `~8 GiB` for KV cache, passing the Eval Gate (**`80%` vs `1.5B`'s `60%`**), and delivering **`425.5 tok/s` (`$0.34/1M` @ 100%)** on a `$0.526/hr` GPU.
+1. **4-Bit Quantization Enables `7B` Serving on `16 GB` T4:** `Qwen2.5-7B` in FP16 (~14.2 GiB weights) would OOM on a `16 GB` T4 once KV cache is allocated. AWQ 4-bit shrinks weights to **~4.5 GiB**, leaving `~8 GiB` for KV cache, passing the Eval Gate (**`80%` vs `1.5B`'s `60%`**), and delivering **`425.5 tok/s` (`$0.34/1M` @ 100%)** on a `$0.526/hr` GPU.
 2. **Prefix Caching Matters Even More on Larger Models (`25.3×` TTFT p50 Speedup):** Because 7B prefill takes ~4× more FLOPs than 1.5B, unique ~1.8k-tok RAG prompts hit `6,531 ms` TTFT p50 (`0%` goodput). Shared-prefix KV reuse (`89.2%` hit rate) collapsed TTFT p50 to **`258 ms`** (**25.3× faster!**), lifted SLO goodput from **`0% → 76.1%`**, and cut cost **65%** (`$4.44 → $1.55/1M`).
 3. **GQA KV-Cache Math Verified Empirically:** Peak KV cache usage nearly doubled (`8.6%` on 1.5B → `14.9%` on 7B AWQ), directly matching the `2×` GQA KV-head increase (`2` KV heads = `28 KiB/tok` vs `4` KV heads = `56 KiB/tok`).
 

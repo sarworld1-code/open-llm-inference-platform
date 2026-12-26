@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Portable LLM Inference Field Guide & Live Load Runner (stdlib-only).
 
-Combines the full 33-scenario production & bleeding-edge inference catalog (inline repo
+Combines the 33-scenario inference catalog (inline repo
 config snippets, VS Code & GitHub links, expandable metric deep-dive playbooks, and
 deep-linked Grafana/Loki/Tempo/PromQL observation checklists) with a slick light/dark
 UI, live Prometheus KPI strip, Quick Chat tester, and live-streaming Load + Loki logs.
@@ -802,7 +802,7 @@ applyTheme(localStorage.getItem("lab-theme") || "light");
 function availChip(a) {
   if (a === "live") return { cls: "chip-emerald", lbl: "Live" };
   if (a === "config") return { cls: "chip-amber", lbl: "Config" };
-  return { cls: "chip-violet", lbl: "Frontier" };
+  return { cls: "chip-violet", lbl: "Multi-Node" };
 }
 
 function syncMode() {
@@ -831,7 +831,7 @@ function renderFilters() {
     config: SCENARIOS.filter(s => s.availability === "config").length,
     frontier: SCENARIOS.filter(s => s.availability === "frontier").length,
   };
-  const labels = { all: "All", live: "Live", config: "Config", frontier: "Frontier" };
+  const labels = { all: "All", live: "Live", config: "Config", frontier: "Multi-Node" };
   document.getElementById("filter-row").innerHTML = Object.keys(labels).map(k =>
     `<button class="flt-btn ${FILTER === k ? 'active' : ''}" onclick="setFilter('${k}')">${labels[k]} (${counts[k]})</button>`
   ).join("");
@@ -981,7 +981,7 @@ function selectScenario(id) {
             <div><b>Query / Cmd:</b> <code class="cmd">${esc(d.query || "")}</code></div>
             <div><b>What It Measures:</b> ${esc(d.measures || "")}</div>
             <div><b>Why It Matters:</b> ${esc(d.utility || "")}</div>
-            <div><b>Production Action:</b> ${esc(d.action || "")}</div>
+            <div><b>Operational Action:</b> ${esc(d.action || "")}</div>
           </div>
         </div>
       </div>`;

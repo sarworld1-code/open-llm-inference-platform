@@ -21,7 +21,7 @@ Use `python benchmarks/kv_capacity_planner.py` to compute exact budgets for any 
    - Both `values-eks-multi-gpu.yaml` and `values-eks-multi-gpu-l4.yaml` exercise `TP=4` to validate NCCL + `mp` + 32 GiB `/dev/shm` + symmetric 4-GPU DCGM telemetry.
 2. **Why `TORCH_COMPILE_DISABLE=1` is set in ephemeral GPU profiles:**
    - PyTorch Inductor / `torch.compile` adds ~2–3 minutes of cold-start compilation latency on every fresh GPU node unless an Inductor cache is baked into the image or mounted on shared NVMe/EFS.
-   - For ephemeral benchmark and autoscaling runs, disabling `torch.compile` trades a small steady-state decode speedup for fast, deterministic readiness; always-on production clusters should mount a persistent Inductor cache and re-enable it.
+   - For ephemeral benchmark and autoscaling runs, disabling `torch.compile` trades a small steady-state decode speedup for fast, deterministic readiness; long-lived clusters should mount a persistent Inductor cache and re-enable it.
 
 ## Consequences
 - Capacity and parallelism choices are quantitatively reproducible via `benchmarks/kv_capacity_planner.py`.

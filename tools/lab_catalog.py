@@ -169,7 +169,7 @@ METRIC_DETAILS: dict[str, dict[str, str]] = {
         "query": "kubectl -n llm get secret llm-gateway-keys && kubectl -n observability get secret litellm-scrape-auth",
         "measures": "Zero plaintext secrets in Git — injected by GitHub Actions OIDC / cli.py (or synced every 1m via ESO when useExternalSecret: true).",
         "utility": "Clean separation between public chart manifests and private runtime credentials with rotatable keys.",
-        "action": "In always-on enterprise prod, enable litellmScrapeAuth.useExternalSecret=true with AWS Secrets Manager + IAM Pod Identity.",
+        "action": "For shared clusters, enable litellmScrapeAuth.useExternalSecret=true with AWS Secrets Manager + IAM Pod Identity.",
     },
     "bastion_log": {
         "metric": "Client-side SSE benchmark summary (Live Load Log tab)",
@@ -186,7 +186,7 @@ METRIC_DETAILS: dict[str, dict[str, str]] = {
         "action": "Switch Helm values profile (e.g. values-eks-t4-awq-7b.yaml or values-eks-t4-speculative.yaml), push to main for Argo sync, and re-run.",
     },
     "frontier": {
-        "metric": "Multi-GPU & Frontier Serving (MoE/EP, TP/PP, LWS, EFA RDMA, llm-d, Disaggregation, MIG)",
+        "metric": "Multi-GPU & Distributed Serving (MoE/EP, TP/PP, LWS, EFA RDMA, llm-d, Disaggregation, MIG)",
         "query": "DCGM_FI_DEV_GPU_UTIL  # compare across all GPU devices/nodes for stragglers",
         "measures": "Inter-GPU & inter-node topologies required once models exceed 1 GPU (>16-80 GB) or fleets exceed ~4 replicas.",
         "utility": "Prevents catastrophic scaling mistakes (like running TP over Ethernet, blind round-robin killing prefix cache, or prefill stalling decode).",
@@ -596,8 +596,8 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
             "availability": "live",
             "theme": "blue",
             "badge": "5-Stage",
-            "name": "13. Full 5-Stage Production Curve (10m)",
-            "real_life": "Realistic 10-min production wave: Warmup -> Steady -> Prefill Storm -> Burst Spike -> Cooldown Recovery.",
+            "name": "13. Full 5-Stage Load Curve (10m)",
+            "real_life": "10-min staged traffic wave: Warmup -> Steady -> Prefill Storm -> Burst Spike -> Cooldown Recovery.",
             "goal": "Observe all 3 observability pillars (Metrics, Logs, Traces) and clean recovery across a complete load cycle.",
             "expect": "Textbook 5-stage curve across Grafana; Stage 5 snaps back to baseline TTFT/ITL with all targets green.",
             "observe": [
@@ -606,7 +606,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
                 "Verify Prometheus scrape targets stay green and Cluster Error Logs stay clean.",
             ],
             "configs": [
-                c("benchmarks/llm_load_test.py", 50, 66, "The 5 production benchmark stages (durations, concurrencies, long prompt ratios)"),
+                c("benchmarks/llm_load_test.py", 50, 66, "The 5 staged benchmark phases (durations, concurrencies, long prompt ratios)"),
                 c("docs/LEARNING_PATH.md", 1, 60, "Structured Stage 1-3 hands-on drills"),
             ],
             "params": {"mode": "staged", "stageName": "c13-5stage-prod", "concurrencyMult": 1.0, "durationScale": 0.5, "promptChunks": 30, "sharedPrefix": False},
@@ -691,7 +691,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
             "configs": [
                 c("charts/llm/values-eks-single-gpu.yaml", 4, 12, "cacheMode: emptyDir (avoids RWO EBS Multi-Attach) & optional s3Uri mirror"),
                 c("charts/observability/templates/gpu-node-healer.yaml", 1, 75, "Automated DCGM Xid/ECC node cordon CronJob"),
-                c("docs/ARCHITECTURE.md", 1, 80, "Production architecture & cold-start tradeoffs"),
+                c("docs/ARCHITECTURE.md", 1, 80, "Architecture & cold-start tradeoffs"),
             ],
             "params": None,
             "look": [
@@ -782,12 +782,12 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         # === 6. Multi-GPU & Frontier ===
         {
             "id": "moe-expert-parallel",
-            "group": "Multi-GPU & Frontier",
+            "group": "Multi-GPU & Distributed",
             "availability": "frontier",
             "theme": "violet",
             "badge": "MoE / EP",
             "name": "20. Mixture of Experts (MoE) & Expert Parallelism",
-            "real_life": "Frontier sparse models (DeepSeek-V3 671B/37B active, Mixtral 8x7B, Qwen3-MoE) serving high-concurrency diverse prompts (c=64+).",
+            "real_life": "Large sparse MoE models (DeepSeek-V3 671B/37B active, Mixtral 8x7B, Qwen3-MoE) serving high-concurrency diverse prompts (c=64+).",
             "goal": "Sparse activation: ALL expert weights must sit in VRAM, while each token routes only to top-K experts (low FLOPs, huge VRAM footprint, All-to-All comms).",
             "expect": "At c=1 MoE is memory-bandwidth-bound; at c=64+ batching saturates experts, while narrow prompts create hot-expert GPU stragglers.",
             "config_note": "Requires multi-GPU node (4x/8x H100/A100) + MoE checkpoint with --tensor-parallel-size 8 --enable-expert-parallel.",
@@ -798,7 +798,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
             ],
             "configs": [
                 c("charts/llm/values.yaml", 42, 58, "tensorParallelSize, pipelineParallelSize, enableExpertParallel, and NCCL/EFA flags"),
-                c("docs/ARCHITECTURE.md", 1, 80, "Multi-GPU & frontier scaling architecture"),
+                c("docs/ARCHITECTURE.md", 1, 80, "Multi-GPU & distributed scaling architecture"),
             ],
             "params": None,
             "look": [
@@ -809,7 +809,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "tp-pp-distributed",
-            "group": "Multi-GPU & Frontier",
+            "group": "Multi-GPU & Distributed",
             "availability": "frontier",
             "theme": "violet",
             "badge": "TP / PP",
@@ -836,7 +836,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "kv-aware-routing-lmcache",
-            "group": "Multi-GPU & Frontier",
+            "group": "Multi-GPU & Distributed",
             "availability": "live",
             "theme": "emerald",
             "badge": "llm-d",
@@ -863,7 +863,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "pd-disaggregation",
-            "group": "Multi-GPU & Frontier",
+            "group": "Multi-GPU & Distributed",
             "availability": "frontier",
             "theme": "cyan",
             "badge": "P/D Split",
@@ -887,7 +887,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "gpu-sharing-mig-mps",
-            "group": "Multi-GPU & Frontier",
+            "group": "Multi-GPU & Distributed",
             "availability": "frontier",
             "theme": "violet",
             "badge": "MIG / MPS",
@@ -913,7 +913,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         # === 7. Production & Bleeding Edge ===
         {
             "id": "open-loop-poisson-prod",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "live",
             "theme": "emerald",
             "badge": "Poisson",
@@ -937,7 +937,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "eval-gate-and-zdr",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "live",
             "theme": "cyan",
             "badge": "Eval Gate",
@@ -962,7 +962,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "ada-l4-fp8-tp4",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "config",
             "theme": "violet",
             "badge": "L4 / TP=4",
@@ -976,8 +976,8 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
             ],
             "configs": [
                 c("charts/llm/values-eks-g6-l4.yaml", 1, 45, "1x L4 Ada profile (BF16 + FP8 KV cache)"),
-                c("charts/llm/values-eks-multi-gpu-l4.yaml", 1, 65, "4x L4 TP=4 production profile (BF16 + FP8 KV + 32Gi /dev/shm)"),
-                c("charts/llm/values-eks-multi-gpu.yaml", 1, 65, "4x T4 TP=4 production profile (FP16 + 32Gi /dev/shm)"),
+                c("charts/llm/values-eks-multi-gpu-l4.yaml", 1, 65, "4x L4 TP=4 profile (BF16 + native BF16 KV + 32Gi /dev/shm)"),
+                c("charts/llm/values-eks-multi-gpu.yaml", 1, 65, "4x T4 TP=4 profile (FP16 + 32Gi /dev/shm)"),
             ],
             "params": {"mode": "custom", "stageName": "c27-ada-l4-tp4", "concurrency": 24, "duration": 180, "longPromptProb": 0.30, "promptChunks": 35, "maxTokens": 256, "sharedPrefix": True, "arrivalMode": "poisson", "targetRps": 4.0, "maxTokensMode": "lognormal"},
             "look": [
@@ -987,7 +987,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "gpu-healer-supply-chain",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "live",
             "theme": "rose",
             "badge": "Healer",
@@ -1012,7 +1012,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "batch-kueue-isolation",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "config",
             "theme": "amber",
             "badge": "Batch",
@@ -1035,7 +1035,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "engines-and-nsys-profiling",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "frontier",
             "theme": "cyan",
             "badge": "Engines",
@@ -1058,7 +1058,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "multi-model-and-fallbacks",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "config",
             "theme": "blue",
             "badge": "Fallbacks",
@@ -1081,7 +1081,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "stream-cancel-graceful-drain",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "live",
             "theme": "emerald",
             "badge": "Resilience",
@@ -1105,7 +1105,7 @@ def build_scenarios(repo_root: Path, grafana_url: str, prom_base: str) -> list[d
         },
         {
             "id": "reasoning-tokens-and-cp",
-            "group": "Production & Bleeding Edge",
+            "group": "Advanced Serving & Reliability",
             "availability": "frontier",
             "theme": "violet",
             "badge": "CP / Think",

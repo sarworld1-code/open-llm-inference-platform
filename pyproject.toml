@@ -1,7 +1,7 @@
 [project]
 name = "open-llm-inference-platform"
 version = "0.1.0"
-description = "Production-grade open-source Kubernetes LLM Inference Platform (vLLM, KV-aware routing, LiteLLM, KEDA, LGTM/DCGM observability, and interactive Inference Learning Lab)."
+description = "Open-source Kubernetes LLM inference platform (vLLM, llm-d GAIE v1, KV-aware routing, LiteLLM, KEDA, LGTM/DCGM observability, and interactive Inference Learning Lab)."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"

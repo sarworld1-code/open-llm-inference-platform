@@ -9,12 +9,12 @@ Follow these stages in order — every concept maps directly to a live scenario 
 4. **Automatic Prefix Caching:** Measure how shared system prompts / RAG contexts reuse KV blocks and cut TTFT 2–4×.
 5. **Context-Length Guardrails (`maxModelLen`):** Verify why oversized requests must fail fast with HTTP 400 before triggering CUDA OOM.
 
-## Stage 2 — Production Platform & GitOps (Tier 1 Single GPU on EKS)
+## Stage 2 — Kubernetes & GitOps (Tier 1 Single GPU on EKS)
 1. **Argo CD Sync Waves (`-2 -> -1 -> 0`):** NVIDIA device plugin + KEDA + metrics-server -> Observability (LGTM + DCGM) -> LLM serving stack + `PostSync` eval gate.
 2. **LLM-Aware Autoscaling:** Scale `vllm` via KEDA on `vllm:num_requests_waiting` & `vllm:gpu_cache_usage_perc` (never CPU %), while HPA scales `litellm` on CPU.
 3. **Gateway & Privacy Telemetry:** LiteLLM virtual keys, Redis RPM/TPM rate limiting, and OpenTelemetry traces to Grafana Tempo with `turn_off_message_logging: true`.
 
-## Stage 3 — Multi-GPU & Frontier Architectures (Tier 2 `TP=4` on EKS)
+## Stage 3 — Multi-GPU & Distributed Serving Architectures (Tier 2 `TP=4` on EKS)
 1. **Single-Node Tensor Parallelism (`TP=4`):** Shard model weights across 4 GPUs (`values-eks-multi-gpu.yaml`) using `distributedExecutorBackend: mp` + NCCL AllReduce; verify symmetric VRAM and lockstep `DCGM_FI_DEV_GPU_UTIL` across `gpu="0..3"`.
 2. **Silicon Precision (`FP16` vs `BF16` + `FP8` KV Cache):** Compare T4 (`SM75`, FP16 + xFormers) vs L4 (`SM89`, BF16 + FP8 KV cache + FlashAttention-2 in `values-eks-multi-gpu-l4.yaml`).
 3. **KV-Aware Routing (`DP=2 × TP=2`):** Run 2 `vllm` replicas (`TP=2` each) on a 4-GPU node behind `inference-router` (`mode: kv-aware`) to preserve prefix cache hits across replicas.
