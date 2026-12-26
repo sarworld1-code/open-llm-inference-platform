@@ -85,12 +85,33 @@ spec:
             type: PathPrefix
             value: /
       backendRefs:
-        - group: inference.networking.k8s.io
-          kind: InferencePool
-          name: {{ .Values.gaie.poolName | default "vllm-pool" }}
+        - name: {{ .Values.vllm.serviceName }}
           port: {{ .Values.vllm.service.port }}
       timeouts:
         request: {{ .Values.router.requestTimeout | default "300s" }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: vllm-epp-extproc
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: vllm-inference-route
+  extProc:
+    - backendRefs:
+        - name: vllm-epp
+          port: 9002
+      failOpen: true
+      processingMode:
+        request:
+          body: Buffered
+        response:
+          body: Streamed
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -200,6 +221,7 @@ spec:
             - "9002"
             - --grpc-health-port
             - "9003"
+            - --metrics-endpoint-auth=false
             - --v
             - "2"
           volumeMounts:
@@ -252,6 +274,7 @@ spec:
     app: vllm-epp
   ports:
     - name: grpc
+      appProtocol: kubernetes.io/h2c
       port: 9002
       targetPort: grpc
     - name: metrics
