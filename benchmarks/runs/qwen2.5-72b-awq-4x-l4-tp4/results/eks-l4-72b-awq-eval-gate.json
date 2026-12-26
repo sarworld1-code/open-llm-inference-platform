@@ -1,0 +1,40 @@
+{
+  "model": "prod-qwen-72b-awq-l4",
+  "gate_passed": true,
+  "passed": 5,
+  "total": 5,
+  "pass_rate": 1.0,
+  "worst_e2e_s": 2.372,
+  "cases": [
+    {
+      "name": "arithmetic_sanity",
+      "passed": true,
+      "latency_ms": 402.1,
+      "detail": "got='408'"
+    },
+    {
+      "name": "kv_cache_concept",
+      "passed": true,
+      "latency_ms": 1170.0,
+      "detail": "got='PagedAttention manages the efficient allocation and use of memory for attention mechanisms'"
+    },
+    {
+      "name": "json_triage_schema",
+      "passed": true,
+      "latency_ms": 1198.3,
+      "detail": "keys_ok=['severity', 'component']"
+    },
+    {
+      "name": "json_http429_schema",
+      "passed": true,
+      "latency_ms": 2372.0,
+      "detail": "keys_ok=['status_code', 'action']"
+    },
+    {
+      "name": "prefill_vs_decode",
+      "passed": true,
+      "latency_ms": 360.4,
+      "detail": "got='Prefill'"
+    }
+  ]
+}

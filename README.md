@@ -36,6 +36,7 @@ Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aw
 | **Rung 2: `Qwen2.5-7B-AWQ` (4-bit, `1× T4`)** | **425.5** peak (`154` @ `c=4`) | 6531 → **258 ms** (p50 RAG) | **30.0 ms** (`c=4`) | **$0.34** (`$0.95` @ `c=4`) | Eval **PASS (80%)**, **25.3×** faster RAG TTFT p50 ([Full Pack →](benchmarks/runs/qwen2.5-7b-awq-1x-t4/README.md)) |
 | **Rung 3: `Qwen2.5-7B` BF16 (`4× L4`, `TP=4`)** | **793.6** peak (`9,404` prefill) | 4169 → **729 ms** (p95 RAG) | **16.9 ms** (`c=1`) | **$1.61** (`$3.75` @ `c=8`) | 4-GPU NCCL lockstep, HPA **`2→7`**, Eval caught FP8 KV bug ([Full Pack →](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
 | **Rung 4: `Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** | **446.9** peak (`132` @ `c=4`) | 4362 → **224 ms** (p50 RAG) | **35.0 ms** (`c=4`) | **$2.86** (`$9.65` @ `c=4`) | Eval **PASS (`100%` 5/5)**, **19.5×** RAG TTFT p50, KEDA **`1→2`** ([Full Pack →](benchmarks/runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)) |
+| **Rung 5: `Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** | **182.0** peak (`20.1` @ `c=1`) | 8774 → **312 ms** (p50 RAG) | **47.2 ms** (`c=1` roofline) | **$7.02** (`-89%` vs `c=1`) | Eval **PASS (`100%` 5/5)**, **28.1×** RAG TTFT p50, HPA **`7/8`**, **27/27 UP** ([Full Pack →](benchmarks/runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)) |
 
 ![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
 

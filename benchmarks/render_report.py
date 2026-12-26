@@ -34,6 +34,26 @@ def load_runs(results_dir: Path) -> list[dict[str, object]]:
     return runs
 
 
+def _short_label(profile: str, model: str) -> str:
+    p = profile
+    for prefix in (
+        "eks-g6-12xlarge-4x-l4-72b-awq-",
+        "eks-g6-12xlarge-4x-l4-32b-awq-",
+        "eks-g6-12xlarge-4x-l4-tp4-",
+        "eks-g4dn-xlarge-1x-t4-7b-awq-",
+        "eks-g4dn-xlarge-1x-t4-",
+        "eks-l4-72b-awq-",
+        "eks-l4-32b-awq-",
+        "eks-l4-tp4-",
+        "eks-t4-7b-awq-",
+        "eks-t4-",
+    ):
+        if p.startswith(prefix):
+            p = p[len(prefix) :]
+            break
+    return f"{p} ({model})" if model else p
+
+
 def render_svg_scatter(
     title: str,
     x_label: str,
@@ -42,9 +62,15 @@ def render_svg_scatter(
     slo_y: float | None = None,
     slo_label: str = "",
 ) -> str:
-    w, h = 760, 400
-    pad_l, pad_r, pad_t, pad_b = 75, 30, 52, 65
-    pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
+    cols = 2
+    legend_rows = max(1, (len(series) + cols - 1) // cols)
+    w = 820
+    pad_l, pad_r, pad_t = 76, 36, 52
+    ph = 290
+    x_axis_gap = 46
+    legend_row_h = 22
+    h = pad_t + ph + x_axis_gap + legend_rows * legend_row_h + 18
+    pw = w - pad_l - pad_r
 
     all_x = [pt[0] for _, pts in series for pt in pts]
     all_y = [pt[1] for _, pts in series for pt in pts]
@@ -76,7 +102,7 @@ def render_svg_scatter(
 
     elems.append(f'<line x1="{pad_l}" y1="{pad_t + ph}" x2="{w - pad_r}" y2="{pad_t + ph}" stroke="#475569" stroke-width="1.5"/>')
     elems.append(f'<line x1="{pad_l}" y1="{pad_t}" x2="{pad_l}" y2="{pad_t + ph}" stroke="#475569" stroke-width="1.5"/>')
-    elems.append(f'<text x="{pad_l + pw / 2}" y="{h - 14}" fill="#cbd5e1" font-size="12" text-anchor="middle">{html.escape(x_label)}</text>')
+    elems.append(f'<text x="{pad_l + pw / 2}" y="{pad_t + ph + 38}" fill="#cbd5e1" font-size="12" text-anchor="middle">{html.escape(x_label)}</text>')
     elems.append(f'<text x="18" y="{pad_t + ph / 2}" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 {pad_t + ph / 2})">{html.escape(y_label)}</text>')
 
     if slo_y is not None:
@@ -84,6 +110,8 @@ def render_svg_scatter(
         elems.append(f'<line x1="{pad_l}" y1="{yy:.1f}" x2="{w - pad_r}" y2="{yy:.1f}" stroke="#ef4444" stroke-dasharray="6,4" stroke-width="1.5"/>')
         elems.append(f'<text x="{w - pad_r - 6}" y="{yy - 6:.1f}" fill="#f87171" font-size="11" text-anchor="end">{html.escape(slo_label)}</text>')
 
+    legend_top = pad_t + ph + x_axis_gap + 16
+    col_w = pw / cols
     for idx, (label, pts) in enumerate(series):
         color = PALETTE[idx % len(PALETTE)]
         ordered = sorted(pts, key=lambda p: p[0])
@@ -92,10 +120,10 @@ def render_svg_scatter(
             elems.append(f'<polyline fill="none" stroke="{color}" stroke-width="2.2" points="{poly}"/>')
         for x, y, tag in ordered:
             elems.append(f'<circle cx="{sx(x):.1f}" cy="{sy(y):.1f}" r="4.5" fill="{color}" stroke="#0f172a" stroke-width="1.2"><title>{html.escape(label)} {html.escape(tag)}: ({x:.1f}, {y:.1f})</title></circle>')
-        lx = pad_l + (idx % 3) * 225
-        ly = h - 38 + (idx // 3) * 14
-        elems.append(f'<rect x="{lx}" y="{ly - 8}" width="10" height="10" rx="2" fill="{color}"/>')
-        elems.append(f'<text x="{lx + 15}" y="{ly}" fill="#e2e8f0" font-size="11">{html.escape(label)}</text>')
+        lx = pad_l + (idx % cols) * col_w
+        ly = legend_top + (idx // cols) * legend_row_h
+        elems.append(f'<rect x="{lx:.1f}" y="{ly - 9:.1f}" width="10" height="10" rx="2" fill="{color}"/>')
+        elems.append(f'<text x="{lx + 16:.1f}" y="{ly:.1f}" fill="#e2e8f0" font-size="11.5">{html.escape(label)}</text>')
 
     elems.append("</svg>")
     return "\n".join(elems) + "\n"
@@ -139,7 +167,7 @@ def main() -> int:
     pareto_series: list[tuple[str, list[tuple[float, float, str]]]] = []
     ttft_series: list[tuple[str, list[tuple[float, float, str]]]] = []
     for run in runs:
-        label = f"{run.get('profile', 'run')} ({run.get('model', '')})"
+        label = _short_label(str(run.get("profile", "run")), str(run.get("model", "")))
         p_pts: list[tuple[float, float, str]] = []
         t_pts: list[tuple[float, float, str]] = []
         for s in run.get("stages", []):

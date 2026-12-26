@@ -32,7 +32,27 @@ benchmarks/
 | **2. `Qwen2.5-7B-Instruct-AWQ`** *(Quantized 7B)* | **Single-GPU** (`1× T4 16 GB`, `g4dn.xlarge`, `$0.526/hr`) | `TP=1, PP=1, DP=1` · **AWQ 4-bit** + FP16 KV | `c=4`: `154 tok/s`, `TTFT p95 305ms`, `ITL p95 30.0ms` | **`425.5 tok/s`** (**`$0.34/1M`**) | **25.3×** p50 (`6,531 → 258ms`) | Eval **PASS (80%)**, HPA `6/6`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-7b-awq-1x-t4/README.md)** |
 | **3. `Qwen2.5-7B-Instruct`** *(Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (NCCL + `mp`) · **BF16 + FA-2** | `c=8`: `341 tok/s`, `TTFT p95 444ms`, `ITL p95 35.3ms` (`96.8%`) | **`793.6 tok/s`** (**`$1.61/1M`**) | **5.7×** p95 (`4,169 → 729ms`) | Eval caught FP8 KV bug (`40%→80%`), HPA `2→7`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)** |
 | **4. `Qwen2.5-32B-Instruct-AWQ`** *(True Multi-GPU `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=4`: `132 tok/s`, `TTFT p95 390ms`, `ITL p95 35.0ms` (`100%`) | **`446.9 tok/s`** (**`$2.86/1M`**) | **19.5×** p50 (`4,362 → 224ms`) | Eval **PASS (100% 5/5)**, HPA `6/8`, KEDA `1→2`, **26/26 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)** |
-| **5. `Llama-3.1-70B-Instruct-AWQ`** *(Frontier 70B)* | **Multi-GPU Single-Node** (`4× L4 96 GB`) or **Multi-Node** (`PP=2 × TP=4`, LWS) | **`TP=4`** (or **`PP=2 × TP=4`**) · **AWQ 4-bit / FP8** | _Planned_ | _Planned_ | _Planned_ | Multi-GPU / LWS Ray Pipeline Parallelism | `runs/llama3.1-70b-awq-4x-l4/` |
+| **5. `Qwen2.5-72B-Instruct-AWQ`** *(Frontier `72B` `TP=4`)* | **Multi-GPU Single-Node** (`4× L4 96 GB`, `g6.12xlarge`, `$4.60/hr`) | **`TP=4, PP=1, DP=1`** (mandatory, NCCL + `mp`) · **AWQ 4-bit** + FP16 KV | `c=1`: `20.1 tok/s`, `47.2ms` ITL (within 7% of GDDR6 roofline) | **`182.0 tok/s`** (**`$7.02/1M`**) | **28.1×** p50 (`8,774 → 312ms`) | Eval **PASS (100% 5/5)**, HPA `7/8`, KEDA `1→2`, **27/27 UP · 0 alerts** | **[View Pack →](runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)** |
+
+---
+
+## Plain-English Metrics Glossary (How to Read These Benchmarks)
+
+| Metric | Plain-English Meaning | What Good Looks Like |
+|---|---|---|
+| **TTFT** (`ms`) | **Time To First Token** — wait time from hitting Send until the first token streams (Prefill + Queue wait). | `<= 500 ms` for interactive chat |
+| **ITL / TPOT** (`ms`) | **Inter-Token Latency** — gap between streamed tokens during Decode (`50 ms` = `20 tok/s` reading speed). | `<= 50 ms` (`15–35 ms` feels instant) |
+| **E2E** (`s`) | **End-to-End Latency** — total time until the response finishes (`TTFT + ITL × output_tokens`). | Low tail (`p95`) under load |
+| **p50 / p95 / p99** | Median (`p50`) vs. slowest 5% (`p95`) and 1% (`p99`) tail users. | Tight `p95/p50` ratio |
+| **SLO Goodput** (`%`) | % of requests returning HTTP `200` **and** meeting **both** `TTFT <= 500 ms` and `ITL p95 <= 50 ms`. | `>= 95%` at target interactive concurrency |
+| **Prefill vs. Decode `tok/s`** | Prompt ingestion speed (compute-bound Tensor Cores) vs. aggregate output token generation (memory-bandwidth-bound). | High batching gain over `c=1` |
+| **`$/1M` Tokens (`@100%` / `@30%`)** | `(GPU $/hr) / (out_tok/s × 3600) × 1,000,000` at peak saturation vs. realistic 30% 24/7 fleet utilization. | Drops `5–10×` via continuous batching |
+| **KV Cache % & Preemptions** | % of GPU KV memory used by active prompts/conversations; **Preemptions** = forced pauses/recomputations when KV hits 100%. | **`0` preemptions** |
+| **Prefix Cache Hit Rate** (`%`) | % of prompt tokens reused from GPU VRAM without recomputing Prefill (shared system prompt / RAG docs). | `80–95%+` on RAG/multi-turn (`7–28×` faster TTFT) |
+| **HTTP `429` Backpressure** | LiteLLM intentionally shedding excess burst requests above `maxParallelRequests` to prevent OOM/preemptions. | Clean `429`s with **`0` 5xx / `0` OOM** |
+| **DCGM SM / Mem BW Util** (`%`) | GPU compute core & VRAM bus busyness; `100%` under load proves the GPU (not CPU/network) is the true bottleneck. | `90–100%` under saturation, `< 85 °C` |
+| **Parallelism (`TP` / `PP` / `DP`)** | **`TP`** splits layers across GPUs on 1 node (low latency / large models); **`PP`** splits across nodes; **`DP`** runs independent replicas behind `llm-d` (best `$/1M`). | Match to model size & SLO |
+| **HPA vs. KEDA** | **HPA** scales stateless LiteLLM pods on CPU; **KEDA** scales stateful GPU `vLLM` pods on `num_requests_waiting` & `avg(kv_cache_usage_perc)`. | Closed-loop scaling with `0` alerts |
 
 ---
 
