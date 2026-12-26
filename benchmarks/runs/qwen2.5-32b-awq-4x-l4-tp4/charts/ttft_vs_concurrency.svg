@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" style="font-family:system-ui,-apple-system,sans-serif;background:#0f172a;border-radius:10px">
+<text x="380.0" y="28" fill="#f8fafc" font-size="15" font-weight="600" text-anchor="middle">Prefill Scaling: TTFT p95 vs Concurrency</text>
+<line x1="75" y1="52.0" x2="730" y2="52.0" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="56.0" fill="#94a3b8" font-size="11" text-anchor="end">30318</text>
+<line x1="75" y1="122.8" x2="730" y2="122.8" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="126.8" fill="#94a3b8" font-size="11" text-anchor="end">22738</text>
+<line x1="75" y1="193.5" x2="730" y2="193.5" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="197.5" fill="#94a3b8" font-size="11" text-anchor="end">15159</text>
+<line x1="75" y1="264.2" x2="730" y2="264.2" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="268.2" fill="#94a3b8" font-size="11" text-anchor="end">7579</text>
+<line x1="75" y1="335.0" x2="730" y2="335.0" stroke="#1e293b" stroke-width="1"/>
+<text x="67" y="339.0" fill="#94a3b8" font-size="11" text-anchor="end">0</text>
+<line x1="75.0" y1="52" x2="75.0" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="75.0" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">0</text>
+<line x1="238.8" y1="52" x2="238.8" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="238.8" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">17</text>
+<line x1="402.5" y1="52" x2="402.5" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="402.5" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">34</text>
+<line x1="566.2" y1="52" x2="566.2" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="566.2" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">50</text>
+<line x1="730.0" y1="52" x2="730.0" y2="335" stroke="#1e293b" stroke-width="1"/>
+<text x="730.0" y="353" fill="#94a3b8" font-size="11" text-anchor="middle">67</text>
+<line x1="75" y1="335" x2="730" y2="335" stroke="#475569" stroke-width="1.5"/>
+<line x1="75" y1="52" x2="75" y2="335" stroke="#475569" stroke-width="1.5"/>
+<text x="402.5" y="386" fill="#cbd5e1" font-size="12" text-anchor="middle">Concurrency (in-flight requests)</text>
+<text x="18" y="193.5" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 193.5)">TTFT p95 (ms)</text>
+<line x1="75" y1="330.3" x2="730" y2="330.3" stroke="#ef4444" stroke-dasharray="6,4" stroke-width="1.5"/>
+<text x="724" y="324.3" fill="#f87171" font-size="11" text-anchor="end">TTFT SLO (500 ms)</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="133.5,327.5 133.5,327.9 308.9,320.1 542.9,94.8 659.8,88.9"/>
+<circle cx="133.5" cy="327.5" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4) 1-baseline: (6.0, 807.4)</title></circle>
+<circle cx="133.5" cy="327.9" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4) 5-cooldown: (6.0, 760.8)</title></circle>
+<circle cx="308.9" cy="320.1" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4) 2-steady-batching: (24.0, 1592.4)</title></circle>
+<circle cx="542.9" cy="94.8" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4) 3-prefill-storm: (48.0, 25733.2)</title></circle>
+<circle cx="659.8" cy="88.9" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4) 4-burst-backpressure: (60.0, 26363.3)</title></circle>
+<rect x="75" y="354" width="10" height="10" rx="2" fill="#2563eb"/>
+<text x="90" y="362" fill="#e2e8f0" font-size="11">eks-g6-12xlarge-4x-l4-32b-awq-5stage (prod-qwen-32b-awq-l4)</text>
+<polyline fill="none" stroke="#16a34a" stroke-width="2.2" points="84.7,332.6 94.5,332.7 114.0,331.4 153.0,329.0 231.0,326.3 308.9,313.6"/>
+<circle cx="84.7" cy="332.6" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=1: (1.0, 255.5)</title></circle>
+<circle cx="94.5" cy="332.7" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=2: (2.0, 243.8)</title></circle>
+<circle cx="114.0" cy="331.4" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=4: (4.0, 390.3)</title></circle>
+<circle cx="153.0" cy="329.0" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=8: (8.0, 642.0)</title></circle>
+<circle cx="231.0" cy="326.3" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=16: (16.0, 934.6)</title></circle>
+<circle cx="308.9" cy="313.6" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4) c=24: (24.0, 2291.4)</title></circle>
+<rect x="300" y="354" width="10" height="10" rx="2" fill="#16a34a"/>
+<text x="315" y="362" fill="#e2e8f0" font-size="11">eks-l4-32b-awq-concurrency-sweep (prod-qwen-32b-awq-l4)</text>
+<circle cx="133.5" cy="264.1" r="4.5" fill="#ea580c" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-prefix-off (prod-qwen-32b-awq-l4) prefix-off: (6.0, 7594.8)</title></circle>
+<rect x="525" y="354" width="10" height="10" rx="2" fill="#ea580c"/>
+<text x="540" y="362" fill="#e2e8f0" font-size="11">eks-l4-32b-awq-prefix-off (prod-qwen-32b-awq-l4)</text>
+<circle cx="133.5" cy="319.7" r="4.5" fill="#9333ea" stroke="#0f172a" stroke-width="1.2"><title>eks-l4-32b-awq-prefix-on (prod-qwen-32b-awq-l4) prefix-on: (6.0, 1633.8)</title></circle>
+<rect x="75" y="368" width="10" height="10" rx="2" fill="#9333ea"/>
+<text x="90" y="376" fill="#e2e8f0" font-size="11">eks-l4-32b-awq-prefix-on (prod-qwen-32b-awq-l4)</text>
+</svg>
