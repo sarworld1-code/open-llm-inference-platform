@@ -1,5 +1,6 @@
 # Production Multi-GPU EKS profile (1x g6.12xlarge: 4x NVIDIA L4 24GB Ada Lovelace SM 8.9, 48 vCPU, 192 GB RAM).
-# Exercises TP=4 tensor parallelism over NCCL + mp with native BF16, FP8 KV cache, FlashAttention-2, and L7 kv-aware routing.
+# Exercises TP=4 tensor parallelism over NCCL + mp with native BF16 weights & KV cache, FlashAttention-2, and L7 kv-aware routing.
+# Note: Uncalibrated --kv-cache-dtype fp8 caused token corruption on Qwen2.5-7B (caught by llm-eval-gate: 40% -> 100% with BF16 KV).
 namespace: llm
 
 model:
@@ -30,9 +31,8 @@ vllm:
   gpuMemoryUtilization: "0.90"
   enforceEager: false
   shmSizeLimit: 32Gi
-  extraArgs:
-    - --kv-cache-dtype
-    - fp8
+  # Keep native BF16 KV cache unless calibrated FP8 KV scales are supplied (uncalibrated fp8 corrupts Qwen2.5-7B outliers).
+  extraArgs: []
   # Disable torch.compile during ephemeral benchmark/autoscale runs to save ~2-3 min cold-start compile overhead (see docs/adr/0003-parallelism-and-kv-sizing.md).
   extraEnv:
     - name: TORCH_COMPILE_DISABLE
