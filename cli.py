@@ -697,6 +697,7 @@ def cmd_validate(_: argparse.Namespace) -> int:
         ROOT / "benchmarks" / "render_report.py",
         ROOT / "benchmarks" / "run_guidellm.py",
         ROOT / "benchmarks" / "run_lm_eval.py",
+        ROOT / "benchmarks" / "capture_telemetry.py",
     ]:
         if _run([sys.executable, "-m", "py_compile", str(py)], check=False) != 0:
             failures += 1

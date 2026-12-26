@@ -22,30 +22,40 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
-## Live Benchmark Highlights (AWS EKS `1.37`, `g4dn.xlarge` `1× T4`)
+## Live Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `g4dn.xlarge` `1× T4`)
 
-Measured end-to-end through **LiteLLM + Redis → KV-Aware Router → vLLM `v0.35.0`** (full JSON artifacts & charts in [benchmarks/README.md](benchmarks/README.md)):
+Measured end-to-end through **LiteLLM (HPA `2 → 6` replicas) + Redis → KV-Aware Router → vLLM `v0.35.0` (KEDA `1 → 2` triggered)** with **26/26 Prometheus scrape targets `UP` and `0` firing alerts** (full JSON artifacts, concurrency sweep, telemetry snapshot & charts in [benchmarks/README.md](benchmarks/README.md)):
 
-| Experiment (`Qwen2.5-1.5B-Instruct`, FP16) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
+| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
 |---|---:|---:|---:|---:|---|
-| **Baseline (`c=6`)** | 311.4 | 240 / 518 ms | 34.2 ms | $0.47 | `87.8%`–`100%` SLO goodput |
-| **Steady Batching (`c=24`)** | **646.0** | 2588 / 3512 ms | 134.0 ms | **$0.23** | **2.1×** throughput, **51%** lower cost/token |
-| **Prefill Storm (`c=48`)** | 198.3 | 7814 / 13490 ms | 395.7 ms | $0.74 | `702` clean `HTTP 429` backpressure sheds, **`0` 5xx/OOM** |
-| **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 90.1 → **245.2** | 3585 → **296 ms** (p50) | 308.9 → **64.6 ms** | $1.62 → **$0.60** | **12.1× faster TTFT p50**, **2.7×** throughput, **63%** lower cost |
+| **Interactive SLO Sweet Spot (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
+| **Steady Batching Peak (`c=24`)** | **776.4** | 1371 / 2529 ms | 86.9 ms | **$0.19** | **12.7×** throughput vs `c=1`, **92%** lower cost/token |
+| **Prefill Storm (`c=48`) + Burst (`c=60`)** | 226.9 | 4432 / 9663 ms | 414.5 ms | $0.64 | `1,784` clean `HTTP 429` sheds, **`0` 5xx / `0` OOM / `0` preemptions** |
+| **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |
+| **Live Autoscaling & GPU Saturation** | **4,454** prefill / **729** decode | `100%` SM / `100%` Mem BW | `73 W` / `47 °C` | **26/26 UP · 0 alerts** | LiteLLM HPA **`2 → 6`**, KEDA **`vllm` `1 → 2`** (`queue=19`) |
 
-![Inference Pareto Frontier](benchmarks/charts/pareto_throughput_vs_itl.svg)
+![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
 
-<details>
-<summary><strong>Live Cluster Screenshots (Grafana vLLM, NVIDIA DCGM GPU Telemetry & Lab UI)</strong></summary>
+<details open>
+<summary><strong>Live Cluster Screenshots — Small Model Baseline (<code>Qwen2.5-1.5B</code> FP16 on <code>1× T4</code>)</strong></summary>
 
-#### Grafana — vLLM Inference (TTFT, ITL/TPOT, Prefill vs Decode Throughput, 100% Prefix Cache Hit Peak)
-![Grafana vLLM Dashboard](benchmarks/screenshots/grafana-vllm-dashboard.png)
+#### Platform Health — 26/26 Scrape Targets `UP` (100% Green) & `0` Active Firing Alerts
+![Grafana All Platform Scrape Targets UP and Zero Alerts](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-platform-health-all-green.png)
 
-#### Grafana — NVIDIA DCGM GPU Telemetry (SM Compute, Memory Bandwidth, VRAM 12.3 GiB, T4 Power & Temp)
-![Grafana DCGM GPU Dashboard](benchmarks/screenshots/grafana-gpu-dcgm-dashboard.png)
+#### Grafana — vLLM Inference (TTFT, ITL/TPOT, 4.5K tok/s Prefill, KV Cache & Prefix Cache Hit Rate)
+![Grafana vLLM Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-dashboard.png)
 
-#### Interactive Inference Learning Lab UI
-![Inference Learning Lab UI](benchmarks/screenshots/lab-ui-live-load.png)
+#### Grafana — FinOps (`$/1M` Tokens Unit Economics, `$0.526/hr` Burn Rate) & 3-Layer Autoscaling (HPA `2→6`, KEDA `1→2`)
+![Grafana vLLM FinOps and Autoscaling](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-finops-and-autoscaling.png)
+
+#### Grafana — E2E Stage Breakdown (Queue vs. Prefill vs. Decode) & Request Outcomes (`0` Preemptions)
+![Grafana vLLM E2E Latency and Outcomes](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-latency-and-outcomes.png)
+
+#### Grafana — NVIDIA DCGM GPU Telemetry (100% SM Compute & Mem BW, 12.3 GiB VRAM, 73 W T4 Power & Temp)
+![Grafana DCGM GPU Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-gpu-dcgm-dashboard.png)
+
+#### Interactive Inference Learning Lab UI (Live EKS Load Streaming)
+![Inference Learning Lab UI](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/lab-ui-live-load.png)
 
 </details>
 
