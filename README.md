@@ -1,6 +1,6 @@
 # Open LLM Inference Platform
 
-A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM**, **KV-aware routing**, **LiteLLM + Redis**, **KEDA**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM**, and an **interactive Inference Learning Lab**.
+A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS focus; Azure & GCP planned) built with **vLLM `v0.35.0`**, **`llm-d` + Gateway API Inference Extension (`GAIE v1.3.1` + Envoy Gateway `v1.8.1`)**, **LiteLLM + Redis**, **KEDA**, **Kyverno (`Enforce`)**, **External Secrets Operator**, **Karpenter**, **Argo CD GitOps**, **Terraform + GitHub Actions OIDC**, **Grafana / Prometheus / Loki / Tempo / DCGM `4.10.0`**, and a **6-rung live AWS EKS benchmark ladder** (from `1.5B` single-GPU up to `72B AWQ TP=4` and **Multi-Node `2× T4 DP=2`**).
 
 ---
 
@@ -22,14 +22,58 @@ A **production-grade, open-source Kubernetes LLM Inference Platform** (AWS EKS f
 
 ---
 
+## Live 6-Rung Benchmark & Autoscaling Highlights (AWS EKS `1.37`, `us-east-2`)
+
+Measured end-to-end across **6 live AWS EKS configurations** (`1× T4` → `4× L4 TP=4` → **Multi-Node `2× T4 DP=2` + `llm-d` GAIE `v1.3.1`**) with **100% green Prometheus scrape targets (`26/26`–`32/32 UP`) and `0` firing alerts** (all JSON artifacts, SVG charts, row-aligned Grafana screenshots & Plain-English Metrics Glossary in [benchmarks/README.md](benchmarks/README.md)):
+
+| Experiment (`Qwen2.5-1.5B-Instruct`, FP16 on `1× T4`) | Out tok/s | TTFT p50 / p95 | ITL p95 | $/1M @100% | Key Takeaway |
+|---|---:|---:|---:|---:|---|
+| **Interactive SLO Sweet Spot (`c=4`)** | 229.1 | **148 / 199 ms** | **22.5 ms** | $0.64 | **`100.0%` SLO goodput**, 3.75× throughput vs `c=1` |
+| **Steady Batching Peak (`c=24`)** | **776.4** | 1371 / 2529 ms | 86.9 ms | **$0.19** | **12.7×** throughput vs `c=1`, **92%** lower cost/token |
+| **Prefill Storm (`c=48`) + Burst (`c=60`)** | 226.9 | 4432 / 9663 ms | 414.5 ms | $0.64 | `1,784` clean `HTTP 429` sheds, **`0` 5xx / `0` OOM / `0` preemptions** |
+| **Prefix-Cache A/B (`c=8`, ~1.8k-tok RAG)** | 145.2 → **250.9** | 581 → **247 ms** (p50) | 83.1 → **65.3 ms** | $1.01 → **$0.58** | **7.6× lower TTFT p95** (`2994 → 396ms`), **42%** lower cost |
+| **Live Autoscaling & GPU Saturation** | **4,454** prefill / **729** decode | `100%` SM / `100%` Mem BW | `73 W` / `47 °C` | **26/26 UP · 0 alerts** | LiteLLM HPA **`2 → 6`**, KEDA **`vllm` `1 → 2`** (`queue=19`) |
+| **Rung 2: `Qwen2.5-7B-AWQ` (4-bit, `1× T4`)** | **425.5** peak (`154` @ `c=4`) | 6531 → **258 ms** (p50 RAG) | **30.0 ms** (`c=4`) | **$0.34** (`$0.95` @ `c=4`) | Eval **PASS (80%)**, **25.3×** faster RAG TTFT p50 ([Full Pack →](benchmarks/runs/qwen2.5-7b-awq-1x-t4/README.md)) |
+| **Rung 3: `Qwen2.5-7B` BF16 (`4× L4`, `TP=4`)** | **793.6** peak (`9,404` prefill) | 4169 → **729 ms** (p95 RAG) | **16.9 ms** (`c=1`) | **$1.61** (`$3.75` @ `c=8`) | 4-GPU NCCL lockstep, HPA **`2→7`**, Eval caught FP8 KV bug ([Full Pack →](benchmarks/runs/qwen2.5-7b-bf16-4x-l4-tp4/README.md)) |
+| **Rung 4: `Qwen2.5-32B-AWQ` (`4× L4`, `TP=4`)** | **446.9** peak (`132` @ `c=4`) | 4362 → **224 ms** (p50 RAG) | **35.0 ms** (`c=4`) | **$2.86** (`$9.65` @ `c=4`) | Eval **PASS (`100%` 5/5)**, **19.5×** RAG TTFT p50, KEDA **`1→2`** ([Full Pack →](benchmarks/runs/qwen2.5-32b-awq-4x-l4-tp4/README.md)) |
+| **Rung 5: `Qwen2.5-72B-AWQ` (`4× L4`, `TP=4`)** | **182.0** peak (`20.1` @ `c=1`) | 8774 → **312 ms** (p50 RAG) | **47.2 ms** (`c=1` roofline) | **$7.02** (`-89%` vs `c=1`) | Eval **PASS (`100%` 5/5)**, **28.1×** RAG TTFT p50, HPA **`7/8`**, **27/27 UP** ([Full Pack →](benchmarks/runs/qwen2.5-72b-awq-4x-l4-tp4/README.md)) |
+| **Bonus Rung 6: Multi-Node `2× T4` (`DP=2`) + `llm-d` GAIE `v1`** | **713.4** peak (**`+87%`** burst) | **324 ms** (`c=6`, `2.4×` faster) | **23.2 ms** (`c=24`, `3.7×` lower) | **$0.41** (`$1.052/hr` fleet) | **49.7%/50.3%** split across 2 GPU nodes (`vllm-epp` `ext_proc`), **73.4%** RAG Goodput, **32/32 UP** ([Full Pack →](benchmarks/runs/qwen2.5-1.5b-fp16-2x-t4-multinode-llmd/README.md)) |
+
+![Inference Pareto Frontier](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/charts/pareto_throughput_vs_itl.svg)
+
+<details open>
+<summary><strong>Live Cluster Screenshots — Small Model Baseline (<code>Qwen2.5-1.5B</code> FP16 on <code>1× T4</code>)</strong></summary>
+
+#### Platform Health — 26/26 Scrape Targets `UP` (100% Green) & `0` Active Firing Alerts
+![Grafana All Platform Scrape Targets UP and Zero Alerts](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-platform-health-all-green.png)
+
+#### Grafana — vLLM Inference (TTFT, ITL/TPOT, 4.5K tok/s Prefill, KV Cache & Prefix Cache Hit Rate)
+![Grafana vLLM Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-dashboard.png)
+
+#### Grafana — FinOps (`$/1M` Tokens Unit Economics, `$0.526/hr` Burn Rate) & 3-Layer Autoscaling (HPA `2→6`, KEDA `1→2`)
+![Grafana vLLM FinOps and Autoscaling](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-finops-and-autoscaling.png)
+
+#### Grafana — E2E Stage Breakdown (Queue vs. Prefill vs. Decode) & Request Outcomes (`0` Preemptions)
+![Grafana vLLM E2E Latency and Outcomes](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-vllm-latency-and-outcomes.png)
+
+#### Grafana — NVIDIA DCGM GPU Telemetry (100% SM Compute & Mem BW, 12.3 GiB VRAM, 73 W T4 Power & Temp)
+![Grafana DCGM GPU Dashboard](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/grafana-gpu-dcgm-dashboard.png)
+
+#### Interactive Inference Learning Lab UI (Live EKS Load Streaming)
+![Inference Learning Lab UI](benchmarks/runs/qwen2.5-1.5b-fp16-1x-t4/screenshots/lab-ui-live-load.png)
+
+</details>
+
+---
+
 ## Architecture (AWS EKS Tiers 1 & 2)
 
 ```mermaid
 flowchart LR
   Client["Client / Load Test / Lab UI"] --> LiteLLM["LiteLLM Gateway (RPM/TPM, OTel Redaction)"]
   LiteLLM --> Redis["Redis (Rate Limit State)"]
-  LiteLLM --> Router["KV-Aware Inference Router"]
-  Router --> vLLM["vLLM v0.35.0 (TP=1 / TP=4, NCCL, PagedAttention)"]
+  LiteLLM --> Router["llm-d GAIE v1 (Envoy Gateway + vllm-epp) / KV Router"]
+  Router --> vLLM["vLLM v0.35.0 (TP=1 / TP=4 / Multi-Node DP=2, NCCL)"]
   vLLM --> Prom["Prometheus v3.17.0 + DCGM 4.10.0"]
   LiteLLM --> Tempo["Grafana Tempo 2.10.11 (Traces)"]
   vLLM --> Loki["Grafana Loki 3.7.11 (Logs)"]
@@ -426,12 +470,13 @@ aws eks update-kubeconfig --name open-llm-prod --region us-east-2
 
 ---
 
-## Learning Path & Deep Dives
+## Learning Path, Benchmarks & ADRs
 
+- **[benchmarks/README.md](benchmarks/README.md)** — Staged SSE load testing, SLO-constrained goodput, GQA KV-cache capacity planner, SVG Pareto report generator, and live benchmark results/screenshots.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** & **[docs/adr/](docs/adr/)** — Production design decisions (KEDA queue/KV autoscaling, consistent-hash KV router, TP vs. DP & KV sizing) and GPU profiles.
 - **[docs/TIER_0_GUIDE.md](docs/TIER_0_GUIDE.md)** — Beginner-friendly walkthrough of Tier 0, LLM inference fundamentals, and links to external handbooks ([Modular Handbook](https://handbook.modular.com/), NVIDIA, Anyscale, vLLM, PagedAttention).
 - **[docs/AWS_BOOTSTRAP.md](docs/AWS_BOOTSTRAP.md)** — From-scratch AWS account authentication, KMS S3 state + OIDC bootstrap, GitHub Environment wiring, and GPU quota requests.
 - **[docs/LEARNING_PATH.md](docs/LEARNING_PATH.md)** — Stage 1–3 hands-on drills + official references (vLLM, FlashAttention-2, NCCL, DCGM, `llm-d`, GAIE, KEDA, Argo CD, LiteLLM).
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Production design decisions and included GPU profiles (`TP=4`, L4 `FP8`, LWS `PP=2`, AWQ, speculative decoding, P/D disaggregation).
 
 ## License
 

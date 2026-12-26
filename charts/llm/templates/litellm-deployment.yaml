@@ -10,6 +10,11 @@ spec:
   {{- if not .Values.litellm.hpa.enabled }}
   replicas: {{ .Values.litellm.replicas }}
   {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: litellm
@@ -84,6 +89,10 @@ spec:
             {{- end }}
             - name: HOME
               value: /tmp
+            {{- if .Values.litellm.prometheusCallback }}
+            - name: PROMETHEUS_MULTIPROC_DIR
+              value: /tmp
+            {{- end }}
           ports:
             - name: http
               containerPort: 4000

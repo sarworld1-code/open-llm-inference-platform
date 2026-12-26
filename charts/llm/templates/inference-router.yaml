@@ -17,16 +17,37 @@ metadata:
 data:
 {{- if eq $mode "kv-aware" }}
   kv_router.py: |
-    import hashlib, http.client, json, os, socket, threading, time, urllib.request
+    import bisect, hashlib, http.client, json, os, socket, threading, time, urllib.request
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     HEADLESS = os.environ["VLLM_HEADLESS_HOST"]
     VLLM_PORT = int(os.environ.get("VLLM_PORT", "8000"))
     LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8000"))
-    PREFIX_CHARS = int(os.environ.get("PREFIX_CHARS", "512"))
+    PREFIX_CHARS = int(os.environ.get("PREFIX_CHARS", "1024"))
+    VNODES = int(os.environ.get("HASH_VNODES", "64"))
 
     state_lock = threading.Lock()
     pod_stats = {}  # ip -> {"waiting": float, "kv": float, "ts": float}
+    ring_keys = []
+    ring_map = {}
+    outcome_counts = {"primary_hit": 0, "spillover": 0, "single_pod": 0, "no_backend": 0}
+
+    def _h64(val):
+        return int(hashlib.sha256(val.encode("utf-8")).hexdigest()[:16], 16)
+
+    def _rebuild_ring(ips):
+        global ring_keys, ring_map
+        rmap = {}
+        rkeys = []
+        for ip in sorted(set(ips)):
+            for i in range(VNODES):
+                h = _h64(f"{ip}#{i}")
+                if h not in rmap:
+                    rmap[h] = ip
+                    rkeys.append(h)
+        rkeys.sort()
+        ring_keys = rkeys
+        ring_map = rmap
 
     def discover_and_poll():
         while True:
@@ -40,10 +61,10 @@ data:
                 try:
                     with urllib.request.urlopen(f"http://{ip}:{VLLM_PORT}/metrics", timeout=1.5) as resp:
                         for raw in resp:
-                            line = raw.decode("utf-8", "ignore")
-                            if line.startswith("vllm:num_requests_waiting"):
+                            line = raw.decode("utf-8", "ignore").strip()
+                            if line.startswith(("vllm:num_requests_waiting", "vllm_num_requests_waiting")):
                                 waiting = float(line.rsplit(" ", 1)[-1])
-                            elif line.startswith("vllm:gpu_cache_usage_perc"):
+                            elif line.startswith(("vllm:kv_cache_usage_perc", "vllm:gpu_cache_usage_perc", "vllm_gpu_cache_usage_perc")):
                                 kv = float(line.rsplit(" ", 1)[-1])
                     fresh[ip] = {"waiting": waiting, "kv": kv, "ts": time.time()}
                 except Exception:
@@ -52,6 +73,7 @@ data:
                 with state_lock:
                     pod_stats.clear()
                     pod_stats.update(fresh)
+                    _rebuild_ring(list(fresh.keys()))
             time.sleep(2.0)
 
     def extract_prefix_key(body_bytes, headers):
@@ -70,20 +92,37 @@ data:
 
     def pick_pod(prefix_key):
         with state_lock:
-            snap = dict(pod_stats)
-        if not snap:
-            return None
-        ips = sorted(snap.keys())
-        if len(ips) == 1:
-            return ips[0]
-        # Consistent hash primary + queue/KV-aware spillover (llm-d EPP heuristic)
-        h = int(hashlib.sha256(prefix_key.encode("utf-8")).hexdigest(), 16)
-        primary = ips[h % len(ips)]
-        p_stat = snap[primary]
-        best = min(ips, key=lambda ip: (snap[ip]["waiting"], snap[ip]["kv"]))
-        if p_stat["waiting"] <= snap[best]["waiting"] + 2 and p_stat["kv"] < 0.85:
-            return primary
-        return best
+            if not pod_stats:
+                outcome_counts["no_backend"] += 1
+                return None, "no_backend"
+            ips = sorted(pod_stats.keys())
+            if len(ips) == 1:
+                outcome_counts["single_pod"] += 1
+                return ips[0], "single_pod"
+            # Consistent hash ring primary + queue/KV-aware spillover (llm-d EPP heuristic)
+            h = _h64(prefix_key)
+            idx = bisect.bisect_left(ring_keys, h)
+            primary = ring_map[ring_keys[0 if idx == len(ring_keys) else idx]]
+            p_stat = pod_stats[primary]
+            best = min(ips, key=lambda ip: (pod_stats[ip]["waiting"], pod_stats[ip]["kv"]))
+            if p_stat["waiting"] <= pod_stats[best]["waiting"] + 2 and p_stat["kv"] < 0.85:
+                outcome_counts["primary_hit"] += 1
+                return primary, "primary_hit"
+            outcome_counts["spillover"] += 1
+            return best, "spillover"
+
+    def render_metrics():
+        with state_lock:
+            lines = [
+                "# HELP kv_router_requests_total Total routed requests by outcome.",
+                "# TYPE kv_router_requests_total counter",
+            ]
+            for k, v in sorted(outcome_counts.items()):
+                lines.append('kv_router_requests_total{outcome="' + k + '"} ' + str(v))
+            lines.append("# HELP kv_router_healthy_backends Healthy vLLM backend pods.")
+            lines.append("# TYPE kv_router_healthy_backends gauge")
+            lines.append(f"kv_router_healthy_backends {len(pod_stats)}")
+            return ("\n".join(lines) + "\n").encode("utf-8")
 
     class ProxyHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -92,10 +131,13 @@ data:
         def _forward(self):
             if self.path == "/health":
                 self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok"); return
+            if self.path == "/metrics":
+                payload = render_metrics()
+                self.send_response(200); self.send_header("Content-Type", "text/plain; version=0.0.4"); self.send_header("Content-Length", str(len(payload))); self.end_headers(); self.wfile.write(payload); return
             length = int(self.headers.get("Content-Length", "0") or 0)
             body = self.rfile.read(length) if length > 0 else b""
             pkey = extract_prefix_key(body, self.headers) if body else "get"
-            target = pick_pod(pkey)
+            target, outcome = pick_pod(pkey)
             if not target:
                 self.send_error(503, "No healthy vLLM pods"); return
             fwd_headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection", "transfer-encoding")}
@@ -113,6 +155,7 @@ data:
                         continue
                     self.send_header(k, v)
                 self.send_header("X-Routed-Pod", target)
+                self.send_header("X-Router-Outcome", outcome)
                 self.send_header("Connection", "close")
                 self.end_headers()
                 while True:
@@ -214,6 +257,9 @@ spec:
     metadata:
       annotations:
         checksum/config: {{ .Values.router | toYaml | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.vllm.service.port | quote }}
+        prometheus.io/path: "/metrics"
       labels:
         app: inference-router
         {{- include "llm.labels" . | nindent 8 }}

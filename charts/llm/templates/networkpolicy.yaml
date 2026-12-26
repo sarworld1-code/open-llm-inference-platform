@@ -24,12 +24,46 @@ spec:
             matchLabels:
               app: inference-router
         {{- end }}
+        {{- if .Values.gaie.enabled }}
+        - podSelector:
+            matchLabels:
+              app: vllm-epp
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+        {{- end }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: observability
       ports:
         - port: {{ .Values.vllm.service.port }}
           protocol: TCP
+    {{- if .Values.vllm.lws.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app: vllm
+        - podSelector:
+            matchLabels:
+              app: vllm-worker
+      ports:
+        - port: 6379
+          protocol: TCP
+        - port: 10001
+          protocol: TCP
+        - port: 29500
+          protocol: TCP
+          endPort: 65535
+    {{- end }}
+    {{- if .Values.pdDisagg.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app: vllm
+      ports:
+        - port: {{ .Values.pdDisagg.kvPort | default 14579 }}
+          protocol: TCP
+    {{- end }}
 {{- if .Values.router.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -49,6 +83,9 @@ spec:
         - podSelector:
             matchLabels:
               app: litellm
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
       ports:
         - port: {{ .Values.vllm.service.port }}
           protocol: TCP

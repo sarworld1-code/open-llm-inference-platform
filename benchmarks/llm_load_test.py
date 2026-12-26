@@ -218,7 +218,14 @@ def pct(vals: list[float], p: float) -> float:
     return s[idx]
 
 
-def summarize_stage(name: str, results: list[ReqResult], elapsed_s: float, gpu_usd_hr: float) -> str:
+def compute_stage_metrics(
+    name: str,
+    results: list[ReqResult],
+    elapsed_s: float,
+    gpu_usd_hr: float,
+    slo_ttft_ms: float = 500.0,
+    slo_itl_ms: float = 50.0,
+) -> dict[str, object]:
     ok = [r for r in results if r.status == 200]
     err_429 = sum(1 for r in results if r.status == 429)
     err_other = len(results) - len(ok) - err_429
@@ -230,17 +237,64 @@ def summarize_stage(name: str, results: list[ReqResult], elapsed_s: float, gpu_u
     tok_s = total_out / max(elapsed_s, 1e-6)
     rps = len(ok) / max(elapsed_s, 1e-6)
     usd_per_1m = (gpu_usd_hr / (tok_s * 3600.0)) * 1_000_000.0 if tok_s > 0 else 0.0
+    slo_pass = 0
+    for r in ok:
+        ttft_ok = r.ttft_s is not None and (r.ttft_s * 1000.0) <= slo_ttft_ms
+        req_itl_p95 = pct([x * 1000.0 for x in r.itl_samples], 95) if r.itl_samples else 0.0
+        itl_ok = req_itl_p95 <= slo_itl_ms
+        if ttft_ok and itl_ok:
+            slo_pass += 1
+    goodput_pct = (100.0 * slo_pass / len(results)) if results else 0.0
+    goodput_rps = slo_pass / max(elapsed_s, 1e-6)
     err_counts = Counter(r.error.split(":")[0][:28] for r in results if r.error)
+    return {
+        "stage": name,
+        "elapsed_s": round(elapsed_s, 2),
+        "total_requests": len(results),
+        "ok": len(ok),
+        "http_429": err_429,
+        "err_other": err_other,
+        "rps": round(rps, 3),
+        "goodput_rps": round(goodput_rps, 3),
+        "goodput_pct": round(goodput_pct, 1),
+        "output_tok_s": round(tok_s, 2),
+        "input_tokens": total_in,
+        "output_tokens": total_out,
+        "ttft_p50_ms": round(pct(ttfts, 50), 1),
+        "ttft_p95_ms": round(pct(ttfts, 95), 1),
+        "ttft_p99_ms": round(pct(ttfts, 99), 1),
+        "itl_p50_ms": round(pct(itls, 50), 2),
+        "itl_p95_ms": round(pct(itls, 95), 2),
+        "itl_p99_ms": round(pct(itls, 99), 2),
+        "e2e_p95_s": round(pct(e2es, 95), 2),
+        "usd_per_1m_at_100pct": round(usd_per_1m, 3),
+        "usd_per_1m_at_30pct": round(usd_per_1m / 0.30, 3) if usd_per_1m > 0 else 0.0,
+        "slo_ttft_ms": slo_ttft_ms,
+        "slo_itl_ms": slo_itl_ms,
+        "errors": dict(err_counts.most_common(5)),
+    }
+
+
+def summarize_stage(
+    name: str,
+    results: list[ReqResult],
+    elapsed_s: float,
+    gpu_usd_hr: float,
+    slo_ttft_ms: float = 500.0,
+    slo_itl_ms: float = 50.0,
+) -> str:
+    m = compute_stage_metrics(name, results, elapsed_s, gpu_usd_hr, slo_ttft_ms, slo_itl_ms)
+    err_counts = m["errors"]
     err_note = ""
-    if err_counts:
-        top = ", ".join(f"{k}:{v}" for k, v in err_counts.most_common(3))
+    if isinstance(err_counts, dict) and err_counts:
+        top = ", ".join(f"{k}:{v}" for k, v in list(err_counts.items())[:3])
         err_note = f" | errs=[{top}]"
     return (
-        f"{name:<21} | ok={len(ok):4d} 429={err_429:3d} err={err_other:2d} | "
-        f"rps={rps:4.2f} out_tok/s={tok_s:6.1f} in_tok={total_in:7d} | "
-        f"TTFT p50/p95={pct(ttfts, 50):5.0f}/{pct(ttfts, 95):5.0f}ms | "
-        f"ITL p50/p95={pct(itls, 50):4.1f}/{pct(itls, 95):4.1f}ms | "
-        f"E2E p95={pct(e2es, 95):4.1f}s | $/1M@100%=${usd_per_1m:4.2f}{err_note}"
+        f"{name:<21} | ok={m['ok']:4d} 429={m['http_429']:3d} err={m['err_other']:2d} | "
+        f"rps={m['rps']:4.2f} goodput={m['goodput_pct']:5.1f}% out_tok/s={m['output_tok_s']:6.1f} in_tok={m['input_tokens']:7d} | "
+        f"TTFT p50/p95={m['ttft_p50_ms']:5.0f}/{m['ttft_p95_ms']:5.0f}ms | "
+        f"ITL p50/p95={m['itl_p50_ms']:4.1f}/{m['itl_p95_ms']:4.1f}ms | "
+        f"E2E p95={m['e2e_p95_s']:4.1f}s | $/1M@100%=${m['usd_per_1m_at_100pct']:4.2f}{err_note}"
     )
 
 
@@ -397,7 +451,11 @@ def main() -> int:
         help="Probability (0..1) of client closing SSE stream after 5 tokens",
     )
     parser.add_argument("--timeout", type=float, default=180.0)
-    parser.add_argument("--gpu-usd-hr", type=float, default=0.526, help="g4dn.xlarge on-demand $/hr")
+    parser.add_argument("--gpu-usd-hr", type=float, default=0.526, help="GPU instance on-demand $/hr")
+    parser.add_argument("--slo-ttft-ms", type=float, default=500.0, help="TTFT SLO threshold (ms) for goodput")
+    parser.add_argument("--slo-itl-ms", type=float, default=50.0, help="ITL p95 SLO threshold (ms) for goodput")
+    parser.add_argument("--profile", default="custom", help="Hardware/engine profile label (e.g. g4dn-1x-t4-fp16)")
+    parser.add_argument("--json-out", default="", help="Optional path to write structured JSON benchmark artifact")
     args = parser.parse_args()
 
     if not args.api_key:
@@ -435,6 +493,7 @@ def main() -> int:
     req_counter = [0]
     counter_lock = threading.Lock()
     stage_summaries: list[str] = []
+    stage_records: list[dict[str, object]] = []
     all_results: list[ReqResult] = []
     t0 = time.monotonic()
 
@@ -456,16 +515,52 @@ def main() -> int:
             cancel_prob=min(1.0, max(0.0, args.cancel_prob)),
         )
         all_results.extend(res)
-        stage_summaries.append(summarize_stage(stage.name, res, elapsed, args.gpu_usd_hr))
+        rec = compute_stage_metrics(
+            stage.name, res, elapsed, args.gpu_usd_hr, args.slo_ttft_ms, args.slo_itl_ms
+        )
+        rec["concurrency"] = stage.concurrency
+        rec["long_prompt_prob"] = stage.long_prompt_prob
+        rec["max_tokens"] = stage.max_tokens
+        stage_records.append(rec)
+        stage_summaries.append(
+            summarize_stage(stage.name, res, elapsed, args.gpu_usd_hr, args.slo_ttft_ms, args.slo_itl_ms)
+        )
 
     total_elapsed = time.monotonic() - t0
-    print("\n" + "=" * 120)
-    print("FINAL SUMMARY (copy into docs/labs/08-expansion.md for Track 8.5 evidence)")
-    print("=" * 120)
+    total_rec = compute_stage_metrics(
+        "TOTAL", all_results, total_elapsed, args.gpu_usd_hr, args.slo_ttft_ms, args.slo_itl_ms
+    )
+    print("\n" + "=" * 128)
+    print("FINAL SUMMARY (save with --json-out benchmarks/results/<run>.json and run benchmarks/render_report.py)")
+    print("=" * 128)
     for line in stage_summaries:
         print(line)
-    print("-" * 120)
-    print(summarize_stage("TOTAL", all_results, total_elapsed, args.gpu_usd_hr))
+    print("-" * 128)
+    print(
+        summarize_stage("TOTAL", all_results, total_elapsed, args.gpu_usd_hr, args.slo_ttft_ms, args.slo_itl_ms)
+    )
+    if args.json_out:
+        out_dir = os.path.dirname(os.path.abspath(args.json_out))
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        artifact = {
+            "schema_version": "1.0",
+            "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "profile": args.profile,
+            "model": args.model,
+            "url": args.url,
+            "gpu_usd_hr": args.gpu_usd_hr,
+            "shared_prefix": args.shared_prefix,
+            "arrival_mode": args.arrival_mode,
+            "max_tokens_mode": args.max_tokens_mode,
+            "slo_ttft_ms": args.slo_ttft_ms,
+            "slo_itl_ms": args.slo_itl_ms,
+            "stages": stage_records,
+            "total": total_rec,
+        }
+        with open(args.json_out, "w", encoding="utf-8") as fh:
+            json.dump(artifact, fh, indent=2)
+        print(f"Wrote structured benchmark artifact -> {args.json_out}")
     ok_total = sum(1 for r in all_results if r.status == 200)
     out_total = sum(r.output_tokens for r in all_results if r.status == 200)
     tok_s_total = out_total / max(total_elapsed, 1e-6)

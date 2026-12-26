@@ -51,15 +51,54 @@ spec:
                 - |
                   import json, os, ssl, urllib.parse, urllib.request
                   prom = os.environ["PROM_URL"]
-                  q = "(increase(DCGM_FI_DEV_XID_ERRORS[5m])>0)or(increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m])>0)"
-                  data = json.loads(urllib.request.urlopen(f"{prom}/api/v1/query?query={urllib.parse.quote(q)}", timeout=15).read())
-                  bad = sorted({r["metric"].get("node") for r in data.get("data", {}).get("result", []) if r.get("metric", {}).get("node")})
+                  max_cordon_ratio = float(os.environ.get("MAX_CORDON_RATIO", "0.5"))
+                  dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+                  # Only cordon on fatal hardware XIDs (48=DBE, 63/64=row remap, 74=NVLink, 79=GPU fallen off bus, 92/94/95=ECC/contained)
+                  # rather than non-fatal user-space faults (e.g. XID 13/31/43).
+                  fatal_xids = {48, 63, 64, 74, 79, 92, 94, 95}
+                  q_xid = "DCGM_FI_DEV_XID_ERRORS > 0"
+                  q_ecc = "increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m]) > 0"
+
+                  def prom_query(expr):
+                      url = f"{prom}/api/v1/query?query={urllib.parse.quote(expr)}"
+                      return json.loads(urllib.request.urlopen(url, timeout=15).read()).get("data", {}).get("result", [])
+
+                  bad = set()
+                  for r in prom_query(q_xid):
+                      node = r.get("metric", {}).get("node")
+                      try:
+                          code = int(float(r.get("value", [0, "0"])[1]))
+                      except (ValueError, TypeError, IndexError):
+                          code = 0
+                      if node and code in fatal_xids:
+                          bad.add(node)
+                  for r in prom_query(q_ecc):
+                      node = r.get("metric", {}).get("node")
+                      if node:
+                          bad.add(node)
+                  bad = sorted(bad)
                   if not bad:
                       print("GPU_HEALER_OK: all GPU nodes healthy")
                       raise SystemExit(0)
+
                   tok = open("/var/run/secrets/kubernetes.io/serviceaccount/token").read().strip()
                   ctx = ssl.create_default_context(cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+                  # Fleet circuit-breaker: inspect total GPU nodes so a bad driver/workload cannot cordon the entire fleet.
+                  nodes_req = urllib.request.Request(
+                      "https://kubernetes.default.svc/api/v1/nodes?labelSelector=workload=gpu",
+                      headers={"Authorization": f"Bearer {tok}"},
+                  )
+                  nodes = json.loads(urllib.request.urlopen(nodes_req, context=ctx, timeout=15).read()).get("items", [])
+                  total_gpu = len(nodes)
+                  already_cordoned = sum(1 for n in nodes if n.get("spec", {}).get("unschedulable"))
+                  max_allowed = max(1, int(total_gpu * max_cordon_ratio)) if total_gpu > 1 else 0
                   for node in bad:
+                      if total_gpu > 0 and (already_cordoned >= max_allowed):
+                          print(f"GPU_HEALER_CIRCUIT_BREAKER: skipping cordon of {node} (already_cordoned={already_cordoned}/{total_gpu}, max_allowed={max_allowed})")
+                          continue
+                      if dry_run:
+                          print(f"GPU_HEALER_DRY_RUN: would cordon unhealthy GPU node {node}")
+                          continue
                       print(f"GPU_HEALER: cordoning unhealthy GPU node {node}")
                       req = urllib.request.Request(
                           f"https://kubernetes.default.svc/api/v1/nodes/{node}",
@@ -69,9 +108,14 @@ spec:
                       )
                       with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
                           print(f"CORDON {node} -> {resp.status}")
+                          already_cordoned += 1
               env:
                 - name: PROM_URL
                   value: {{ .Values.gpuHealer.prometheusUrl | quote }}
+                - name: MAX_CORDON_RATIO
+                  value: {{ .Values.gpuHealer.maxCordonRatio | default "0.5" | quote }}
+                - name: DRY_RUN
+                  value: {{ .Values.gpuHealer.dryRun | default false | quote }}
               resources:
                 requests:
                   cpu: 50m

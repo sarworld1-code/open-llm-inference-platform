@@ -1,0 +1,28 @@
+# Overlay for values-eks-multi-gpu-l4.yaml:
+# Rung 4 — True Multi-GPU Tensor Parallelism (TP=4 mandatory): Qwen2.5-32B-Instruct-AWQ (~19.3 GB weights)
+# across 4x NVIDIA L4 24 GB (96 GB VRAM total) on g6.12xlarge ($4.60/hr).
+# Usage:
+#   helm template llm charts/llm -f charts/llm/values-eks-multi-gpu-l4.yaml -f charts/llm/values-eks-l4-32b-awq.yaml
+model:
+  id: Qwen/Qwen2.5-32B-Instruct-AWQ
+  emptyDirSizeLimit: 50Gi
+
+vllm:
+  # AWQ Marlin/W4A16 kernels require FP16 activations (--dtype half).
+  dtype: half
+  quantization: awq
+  tensorParallelSize: 4
+  distributedExecutorBackend: mp
+  maxModelLen: 8192
+  maxNumBatchedTokens: 2048
+  maxNumSeqs: 48
+  gpuMemoryUtilization: "0.90"
+  extraArgs: []
+  resources:
+    limits:
+      ephemeral-storage: 50Gi
+
+litellm:
+  config:
+    modelName: prod-qwen-32b-awq-l4
+    maxParallelRequests: 48

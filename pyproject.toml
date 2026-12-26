@@ -14,3 +14,6 @@ Issues = "https://github.com/sarworld1-code/open-llm-inference-platform/issues"
 
 [project.optional-dependencies]
 dev = ["ruff>=0.8.0", "pytest>=8.0.0"]
+
+[tool.ruff.lint]
+ignore = ["EXE001"]

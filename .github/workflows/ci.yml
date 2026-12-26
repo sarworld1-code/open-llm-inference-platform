@@ -27,5 +27,37 @@ jobs:
         with:
           terraform_version: "1.17.2"
 
+      - name: Install dev tools (ruff, pytest)
+        run: python3 -m pip install --no-cache-dir ruff pytest
+
+      - name: Lint Python (ruff)
+        run: ruff check cli.py tools benchmarks tests
+
+      - name: Run unit tests (pytest)
+        run: python3 -m pytest -v
+
       - name: Run full platform validation
         run: python3 cli.py validate
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: IaC & Kubernetes misconfiguration scan (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          format: table
+          severity: HIGH,CRITICAL
+          exit-code: "0"

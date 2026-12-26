@@ -690,8 +690,14 @@ def cmd_validate(_: argparse.Namespace) -> int:
         ROOT / "local" / "mock_vllm.py",
         ROOT / "tools" / "lab_catalog.py",
         ROOT / "tools" / "inference_lab_ui.py",
+        ROOT / "tools" / "kv_router.py",
         ROOT / "benchmarks" / "llm_load_test.py",
         ROOT / "benchmarks" / "llm_eval_gate.py",
+        ROOT / "benchmarks" / "kv_capacity_planner.py",
+        ROOT / "benchmarks" / "render_report.py",
+        ROOT / "benchmarks" / "run_guidellm.py",
+        ROOT / "benchmarks" / "run_lm_eval.py",
+        ROOT / "benchmarks" / "capture_telemetry.py",
     ]:
         if _run([sys.executable, "-m", "py_compile", str(py)], check=False) != 0:
             failures += 1
@@ -701,18 +707,32 @@ def cmd_validate(_: argparse.Namespace) -> int:
         for chart in ["charts/llm", "charts/observability"]:
             if _run(["helm", "lint", chart], check=False) != 0:
                 failures += 1
-        for vf in ["values-eks-single-gpu.yaml", "values-eks-multi-gpu.yaml", "values-eks-multi-gpu-l4.yaml"]:
-            proc = subprocess.run(
-                ["helm", "template", "llm", "charts/llm", "-f", f"charts/llm/{vf}"],
-                cwd=str(ROOT),
-                stdout=subprocess.DEVNULL,
-                check=False,
-            )
+        helm_profiles: list[list[str]] = [
+            ["values-eks-single-gpu.yaml"],
+            ["values-eks-multi-gpu.yaml"],
+            ["values-eks-multi-gpu-l4.yaml"],
+            ["values-eks-g4dn.yaml"],
+            ["values-eks-g6-l4.yaml"],
+            ["values-eks-g4dn.yaml", "values-eks-t4-awq-7b.yaml"],
+            ["values-eks-g4dn.yaml", "values-eks-t4-kv-router.yaml"],
+            ["values-eks-g4dn.yaml", "values-eks-t4-speculative.yaml"],
+            ["values-eks-g4dn.yaml", "values-eks-g4dn-lws-pp2.yaml"],
+            ["values-eks-g4dn.yaml", "values-eks-t4-pd-disagg.yaml"],
+            ["values-eks-multi-gpu-l4.yaml", "values-eks-llmd.yaml"],
+            ["values-eks-multi-gpu-l4.yaml", "values-eks-l4-32b-awq.yaml"],
+            ["values-eks-multi-gpu-l4.yaml", "values-eks-l4-72b-awq.yaml"],
+        ]
+        for profile in helm_profiles:
+            cmd = ["helm", "template", "llm", "charts/llm"]
+            for vf in profile:
+                cmd.extend(["-f", f"charts/llm/{vf}"])
+            proc = subprocess.run(cmd, cwd=str(ROOT), stdout=subprocess.DEVNULL, check=False)
+            label = " + ".join(profile)
             if proc.returncode != 0:
-                print(f"[fail] helm template failed for {vf}")
+                print(f"[fail] helm template failed for {label}")
                 failures += 1
             else:
-                print(f"[ok] helm template charts/llm -f {vf}")
+                print(f"[ok] helm template charts/llm ({label})")
 
     if shutil.which("terraform"):
         print("\n=== 3. Terraform fmt -check ===")

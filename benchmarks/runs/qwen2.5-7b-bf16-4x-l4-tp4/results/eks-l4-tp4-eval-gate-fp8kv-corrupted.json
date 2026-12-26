@@ -1,0 +1,40 @@
+{
+  "model": "prod-qwen-7b-l4",
+  "gate_passed": false,
+  "passed": 2,
+  "total": 5,
+  "pass_rate": 0.4,
+  "worst_e2e_s": 2.218,
+  "cases": [
+    {
+      "name": "arithmetic_sanity",
+      "passed": false,
+      "latency_ms": 208.9,
+      "detail": "got='264'"
+    },
+    {
+      "name": "kv_cache_concept",
+      "passed": true,
+      "latency_ms": 671.0,
+      "detail": "got=\"PagedNet'sagedAttention manages memoryadded memory to handleretain attention states across\""
+    },
+    {
+      "name": "json_triage_schema",
+      "passed": true,
+      "latency_ms": 444.0,
+      "detail": "keys_ok=['severity', 'component']"
+    },
+    {
+      "name": "json_http429_schema",
+      "passed": false,
+      "latency_ms": 2218.2,
+      "detail": "invalid JSON: '```json\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n{\\n  \"status_code\": 2\\n  \"action\": \"'"
+    },
+    {
+      "name": "prefill_vs_decode",
+      "passed": false,
+      "latency_ms": 189.8,
+      "detail": "got='compute-bound'"
+    }
+  ]
+}

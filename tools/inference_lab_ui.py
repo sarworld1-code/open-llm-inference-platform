@@ -108,11 +108,13 @@ def fetch_live_metrics() -> dict[str, Any]:
     tok_s = _prom_scalar("sum(rate(vllm:generation_tokens_total[1m]))")
     running = _prom_scalar("sum(vllm:num_requests_running)")
     waiting = _prom_scalar("sum(vllm:num_requests_waiting)")
-    kv_pct = _prom_scalar("max(vllm:gpu_cache_usage_perc) * 100")
-    prefix_pct = _prom_scalar("max(vllm:gpu_prefix_cache_hit_rate) * 100")
+    kv_pct = _prom_scalar("(max(vllm:kv_cache_usage_perc) or max(vllm:gpu_cache_usage_perc)) * 100")
+    prefix_pct = _prom_scalar(
+        "((sum(rate(vllm:prefix_cache_hits_total[2m])) / clamp_min(sum(rate(vllm:prefix_cache_queries_total[2m])), 1)) or max(vllm:gpu_prefix_cache_hit_rate)) * 100"
+    )
     gpus: list[dict[str, Any]] = []
     try:
-        qs = urllib.parse.urlencode({"query": "DCGM_FI_DEV_GPU_UTIL"})
+        qs = urllib.parse.urlencode({"query": "(DCGM_FI_DEV_GPU_UTIL_RATIO * 100) or DCGM_FI_DEV_GPU_UTIL"})
         with _opener().open(f"{PROMETHEUS_URL}/api/v1/query?{qs}", timeout=2) as resp:
             res = json.loads(resp.read().decode("utf-8")).get("data", {}).get("result", [])
             for item in res:

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 450" width="820" height="450" style="font-family:system-ui,-apple-system,sans-serif;background:#0f172a;border-radius:10px">
+<text x="410.0" y="28" fill="#f8fafc" font-size="15" font-weight="600" text-anchor="middle">Inference Pareto Frontier: Throughput vs Decode Latency (ITL p95)</text>
+<line x1="76" y1="52.0" x2="784" y2="52.0" stroke="#1e293b" stroke-width="1"/>
+<text x="68" y="56.0" fill="#94a3b8" font-size="11" text-anchor="end">2929</text>
+<line x1="76" y1="124.5" x2="784" y2="124.5" stroke="#1e293b" stroke-width="1"/>
+<text x="68" y="128.5" fill="#94a3b8" font-size="11" text-anchor="end">2197</text>
+<line x1="76" y1="197.0" x2="784" y2="197.0" stroke="#1e293b" stroke-width="1"/>
+<text x="68" y="201.0" fill="#94a3b8" font-size="11" text-anchor="end">1465</text>
+<line x1="76" y1="269.5" x2="784" y2="269.5" stroke="#1e293b" stroke-width="1"/>
+<text x="68" y="273.5" fill="#94a3b8" font-size="11" text-anchor="end">732</text>
+<line x1="76" y1="342.0" x2="784" y2="342.0" stroke="#1e293b" stroke-width="1"/>
+<text x="68" y="346.0" fill="#94a3b8" font-size="11" text-anchor="end">0</text>
+<line x1="76.0" y1="52" x2="76.0" y2="342" stroke="#1e293b" stroke-width="1"/>
+<text x="76.0" y="360" fill="#94a3b8" font-size="11" text-anchor="middle">0</text>
+<line x1="253.0" y1="52" x2="253.0" y2="342" stroke="#1e293b" stroke-width="1"/>
+<text x="253.0" y="360" fill="#94a3b8" font-size="11" text-anchor="middle">51</text>
+<line x1="430.0" y1="52" x2="430.0" y2="342" stroke="#1e293b" stroke-width="1"/>
+<text x="430.0" y="360" fill="#94a3b8" font-size="11" text-anchor="middle">102</text>
+<line x1="607.0" y1="52" x2="607.0" y2="342" stroke="#1e293b" stroke-width="1"/>
+<text x="607.0" y="360" fill="#94a3b8" font-size="11" text-anchor="middle">153</text>
+<line x1="784.0" y1="52" x2="784.0" y2="342" stroke="#1e293b" stroke-width="1"/>
+<text x="784.0" y="360" fill="#94a3b8" font-size="11" text-anchor="middle">204</text>
+<line x1="76" y1="342" x2="784" y2="342" stroke="#475569" stroke-width="1.5"/>
+<line x1="76" y1="52" x2="76" y2="342" stroke="#475569" stroke-width="1.5"/>
+<text x="430.0" y="380" fill="#cbd5e1" font-size="12" text-anchor="middle">Output Throughput (tok/s)</text>
+<text x="18" y="197.0" fill="#cbd5e1" font-size="12" text-anchor="middle" transform="rotate(-90 18 197.0)">ITL p95 (ms)</text>
+<line x1="76" y1="337.0" x2="784" y2="337.0" stroke="#ef4444" stroke-dasharray="6,4" stroke-width="1.5"/>
+<text x="778" y="331.0" fill="#f87171" font-size="11" text-anchor="end">ITL SLO (50 ms)</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.2" points="311.2,335.3 314.7,335.9 323.2,89.8 480.9,327.4 708.1,333.2"/>
+<circle cx="311.2" cy="335.3" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>5stage (prod-qwen-72b-awq-l4) 5-cooldown: (67.7, 67.9)</title></circle>
+<circle cx="314.7" cy="335.9" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>5stage (prod-qwen-72b-awq-l4) 1-baseline: (68.7, 61.5)</title></circle>
+<circle cx="323.2" cy="89.8" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>5stage (prod-qwen-72b-awq-l4) 3-prefill-storm: (71.2, 2547.1)</title></circle>
+<circle cx="480.9" cy="327.4" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>5stage (prod-qwen-72b-awq-l4) 4-burst-backpressure: (116.5, 147.8)</title></circle>
+<circle cx="708.1" cy="333.2" r="4.5" fill="#2563eb" stroke="#0f172a" stroke-width="1.2"><title>5stage (prod-qwen-72b-awq-l4) 2-steady-batching: (182.0, 89.1)</title></circle>
+<rect x="76.0" y="395.0" width="10" height="10" rx="2" fill="#2563eb"/>
+<text x="92.0" y="404.0" fill="#e2e8f0" font-size="11.5">5stage (prod-qwen-72b-awq-l4)</text>
+<polyline fill="none" stroke="#16a34a" stroke-width="2.2" points="146.0,336.8 208.2,336.4 327.3,336.1 495.1,335.5 503.3,334.1 655.3,333.6"/>
+<circle cx="146.0" cy="336.8" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=1: (20.1, 52.9)</title></circle>
+<circle cx="208.2" cy="336.4" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=2: (38.1, 56.5)</title></circle>
+<circle cx="327.3" cy="336.1" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=4: (72.3, 59.3)</title></circle>
+<circle cx="495.1" cy="335.5" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=8: (120.7, 65.9)</title></circle>
+<circle cx="503.3" cy="334.1" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=12: (123.0, 80.2)</title></circle>
+<circle cx="655.3" cy="333.6" r="4.5" fill="#16a34a" stroke="#0f172a" stroke-width="1.2"><title>concurrency-sweep (prod-qwen-72b-awq-l4) c=16: (166.7, 85.2)</title></circle>
+<rect x="430.0" y="395.0" width="10" height="10" rx="2" fill="#16a34a"/>
+<text x="446.0" y="404.0" fill="#e2e8f0" font-size="11.5">concurrency-sweep (prod-qwen-72b-awq-l4)</text>
+<circle cx="156.7" cy="335.9" r="4.5" fill="#ea580c" stroke="#0f172a" stroke-width="1.2"><title>prefix-off (prod-qwen-72b-awq-l4) prefix-off: (23.2, 62.0)</title></circle>
+<rect x="76.0" y="417.0" width="10" height="10" rx="2" fill="#ea580c"/>
+<text x="92.0" y="426.0" fill="#e2e8f0" font-size="11.5">prefix-off (prod-qwen-72b-awq-l4)</text>
+<circle cx="282.4" cy="335.6" r="4.5" fill="#9333ea" stroke="#0f172a" stroke-width="1.2"><title>prefix-on (prod-qwen-72b-awq-l4) prefix-on: (59.4, 64.5)</title></circle>
+<rect x="430.0" y="417.0" width="10" height="10" rx="2" fill="#9333ea"/>
+<text x="446.0" y="426.0" fill="#e2e8f0" font-size="11.5">prefix-on (prod-qwen-72b-awq-l4)</text>
+</svg>

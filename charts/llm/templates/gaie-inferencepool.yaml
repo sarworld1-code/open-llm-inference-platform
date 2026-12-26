@@ -1,35 +1,184 @@
 {{- if .Values.gaie.enabled }}
 {{- /*
-Kubernetes Gateway API Inference Extension (GAIE) / llm-d Endpoint Picker (EPP).
-Requires GAIE CRDs (inference.networking.x-k8s.io/v1alpha2) + Envoy Gateway / kgateway.
-Routes requests using live vLLM KV-cache hit & queue metrics instead of L4 ClusterIP.
+llm-d + Kubernetes Gateway API Inference Extension (GAIE v1) Stack.
+Requires Envoy Gateway + GAIE v1 CRDs (synced in Argo CD Sync Wave -2).
+Routes LiteLLM -> Envoy Gateway (ClusterIP) -> HTTPRoute -> InferencePool (v1)
+-> llm-d Endpoint Picker (EPP via gRPC ext_proc) -> optimal vLLM pod based on
+live KV-cache prefix locality, queue depth, and KV-cache utilization.
 */ -}}
-apiVersion: inference.networking.x-k8s.io/v1alpha2
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: llm-d-internal-proxy
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        # Keep the llm-d inference gateway strictly ClusterIP (internal behind LiteLLM).
+        type: ClusterIP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gaie.gatewayClassName | default "llm-d-eg" }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: llm-d-internal-proxy
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gaie.gatewayName | default "llm-d-gateway" }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ .Values.gaie.gatewayClassName | default "llm-d-eg" }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: {{ .Values.vllm.service.port }}
+---
+apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
-  name: vllm-pool
+  name: {{ .Values.gaie.poolName | default "vllm-pool" }}
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "llm.labels" . | nindent 4 }}
 spec:
-  targetPortNumber: {{ .Values.vllm.service.port }}
+  targetPorts:
+    - number: {{ .Values.vllm.service.port }}
   selector:
-    app: vllm
-  extensionRef:
+    matchLabels:
+      app: vllm
+  endpointPickerRef:
     name: vllm-epp
+    port:
+      number: 9002
 ---
-apiVersion: inference.networking.x-k8s.io/v1alpha2
-kind: InferenceModel
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
-  name: {{ .Values.litellm.config.modelName }}
+  name: vllm-inference-route
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "llm.labels" . | nindent 4 }}
 spec:
-  modelName: {{ .Values.model.id }}
-  criticality: {{ .Values.gaie.criticality | default "Critical" }}
-  poolRef:
-    name: vllm-pool
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Values.gaie.gatewayName | default "llm-d-gateway" }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ .Values.vllm.serviceName }}
+          port: {{ .Values.vllm.service.port }}
+      timeouts:
+        request: {{ .Values.router.requestTimeout | default "300s" }}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: vllm-epp-extproc
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: vllm-inference-route
+  extProc:
+    - backendRefs:
+        - name: vllm-epp
+          port: 9002
+      failOpen: true
+      processingMode:
+        request:
+          body: Buffered
+        response:
+          body: Streamed
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm-epp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vllm-epp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "endpoints", "services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["inference.networking.k8s.io", "inference.networking.x-k8s.io"]
+    resources: ["inferencepools", "inferencepools/status", "inferenceobjectives", "inferencemodelrewrites"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vllm-epp
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vllm-epp
+subjects:
+  - kind: ServiceAccount
+    name: vllm-epp
+    namespace: {{ .Values.namespace }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vllm-epp-config
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "llm.labels" . | nindent 4 }}
+data:
+  default-plugins.yaml: |
+    apiVersion: inference.networking.x-k8s.io/v1alpha1
+    kind: EndpointPickerConfig
+    plugins:
+      - type: queue-scorer
+      - type: kv-cache-utilization-scorer
+      - type: prefix-cache-scorer
+    schedulingProfiles:
+      - name: default
+        plugins:
+          - pluginRef: queue-scorer
+            weight: 2
+          - pluginRef: kv-cache-utilization-scorer
+            weight: 2
+          - pluginRef: prefix-cache-scorer
+            weight: 3
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -40,7 +189,7 @@ metadata:
     {{- include "llm.labels" . | nindent 4 }}
     app: vllm-epp
 spec:
-  replicas: 1
+  replicas: {{ .Values.gaie.replicas | default 1 }}
   selector:
     matchLabels:
       app: vllm-epp
@@ -48,34 +197,69 @@ spec:
     metadata:
       labels:
         app: vllm-epp
+        {{- include "llm.labels" . | nindent 8 }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: "/metrics"
     spec:
+      serviceAccountName: vllm-epp
       automountServiceAccountToken: true
       securityContext:
         {{- include "llm.podSecurityContext" . | nindent 8 }}
       containers:
         - name: epp
-          image: {{ .Values.gaie.eppImage | default "registry.k8s.io/gateway-api-inference-extension/epp:v1.6.2" }}
+          image: {{ .Values.gaie.eppImage | default "registry.k8s.io/gateway-api-inference-extension/epp:v1.3.1" }}
           args:
-            - -poolName
-            - vllm-pool
-            - -poolNamespace
+            - --pool-name
+            - {{ .Values.gaie.poolName | default "vllm-pool" }}
+            - --pool-namespace
             - {{ .Values.namespace }}
-            - -v
+            - --config-file
+            - /config/default-plugins.yaml
+            - --grpc-port
+            - "9002"
+            - --grpc-health-port
+            - "9003"
+            - --metrics-endpoint-auth=false
+            - --v
             - "2"
+          volumeMounts:
+            - name: epp-config
+              mountPath: /config
+              readOnly: true
           ports:
             - name: grpc
               containerPort: 9002
+            - name: grpc-health
+              containerPort: 9003
             - name: metrics
               containerPort: 9090
+          livenessProbe:
+            grpc:
+              port: 9003
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          readinessProbe:
+            grpc:
+              port: 9003
+            initialDelaySeconds: 5
+            periodSeconds: 10
           securityContext:
             {{- include "llm.restrictedContainerSecurity" . | nindent 12 }}
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
+              ephemeral-storage: 64Mi
             limits:
               cpu: 500m
               memory: 512Mi
+              ephemeral-storage: 256Mi
+      volumes:
+        - name: epp-config
+          configMap:
+            name: vllm-epp-config
 ---
 apiVersion: v1
 kind: Service
@@ -84,11 +268,16 @@ metadata:
   namespace: {{ .Values.namespace }}
   labels:
     {{- include "llm.labels" . | nindent 4 }}
+    app: vllm-epp
 spec:
   selector:
     app: vllm-epp
   ports:
     - name: grpc
+      appProtocol: kubernetes.io/h2c
       port: 9002
       targetPort: grpc
+    - name: metrics
+      port: 9090
+      targetPort: metrics
 {{- end }}
